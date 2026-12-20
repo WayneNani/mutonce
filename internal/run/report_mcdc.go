@@ -58,7 +58,18 @@ func (rep *Report) printMCDC(w io.Writer, verbose bool) {
 		fmt.Fprintf(w, "\nConditions without a shown independent effect (%d decision(s))\n", len(gaps))
 		fmt.Fprintln(w, "  No pair of test runs changes only this condition and with it the outcome.")
 		for _, d := range shown {
-			fmt.Fprintf(w, "  %s:%d  %s  %s\n", rep.rel(d.File), d.Line, decisionFunc(d.Decision), d.Expr)
+			fmt.Fprintf(w, "  %s:%d  %s  %s", rep.rel(d.File), d.Line, decisionFunc(d.Decision), d.Expr)
+			if len(d.Conditions) == 1 {
+				// A single condition needs no table: what is missing is
+				// the value not seen.
+				c := d.Conditions[0]
+				if c.Text != d.Expr {
+					fmt.Fprintf(w, "  (%s)", c.Text)
+				}
+				fmt.Fprintf(w, "  %s\n", seen(c))
+				continue
+			}
+			fmt.Fprintln(w)
 			if d.Vectors == 0 {
 				fmt.Fprintln(w, "    never evaluated by a passing test")
 				continue
@@ -182,4 +193,15 @@ func (rep *Report) summarizeMCDC() {
 // percent.
 func (rep *Report) MCDCBelow(min float64) bool {
 	return rep.MCDCTotal != nil && rep.MCDCTotal.Percent < min
+}
+
+// MCDCPackagesBelow returns the packages whose MC/DC is below min percent.
+func (rep *Report) MCDCPackagesBelow(min float64) []MCDCSummary {
+	var below []MCDCSummary
+	for _, s := range rep.MCDCPackages {
+		if s.Percent < min {
+			below = append(below, s)
+		}
+	}
+	return below
 }

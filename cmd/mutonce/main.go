@@ -7,6 +7,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -23,6 +24,7 @@ func main() {
 	ops := flag.String("ops", "all", "operators, comma-separated: ROR,LCR,AOR,SBR,RET,ERR,SEL; none for MC/DC alone")
 	mcdc := flag.Bool("mcdc", false, "also measure MC/DC coverage of the mutated packages")
 	mcdcMin := flag.Float64("mcdc-min", 0, "exit with code 3 if MC/DC is below this percentage; implies -mcdc")
+	perPkg := flag.Bool("mcdc-per-package", false, "apply -mcdc-min to every package instead of the total")
 	workers := flag.Int("j", runtime.NumCPU(), "parallel test processes")
 	factor := flag.Float64("timeout-factor", 5, "timeout = factor × runtime of the tests without mutation + 2s")
 	recheck := flag.Bool("recheck", false, "run every mutant twice and mark changing verdicts as flaky")
@@ -54,6 +56,9 @@ func main() {
 	}
 	if *mcdcMin > 0 {
 		*mcdc = true
+	}
+	if *perPkg && *mcdcMin == 0 {
+		fail(fmt.Errorf("-mcdc-per-package needs -mcdc-min"))
 	}
 	if len(opSet) == 0 && !*mcdc {
 		fail(fmt.Errorf("-ops none leaves nothing to do without -mcdc"))
@@ -102,10 +107,26 @@ func main() {
 			fail(err)
 		}
 	}
-	if *mcdcMin > 0 && rep.MCDCBelow(*mcdcMin) {
-		fmt.Fprintf(os.Stderr, "mutonce: MC/DC of %.1f %% is below the minimum of %g %%\n", rep.MCDCTotal.Percent, *mcdcMin)
+	if *mcdcMin > 0 && !mcdcGate(os.Stderr, rep, *mcdcMin, *perPkg) {
 		os.Exit(3)
 	}
+}
+
+// mcdcGate reports whether MC/DC reaches min percent, in total or with
+// perPkg in every package, and names what falls short.
+func mcdcGate(w io.Writer, rep *run.Report, min float64, perPkg bool) bool {
+	if !perPkg {
+		if rep.MCDCBelow(min) {
+			fmt.Fprintf(w, "mutonce: MC/DC of %.1f %% is below the minimum of %g %%\n", rep.MCDCTotal.Percent, min)
+			return false
+		}
+		return true
+	}
+	below := rep.MCDCPackagesBelow(min)
+	for _, s := range below {
+		fmt.Fprintf(w, "mutonce: MC/DC of %.1f %% in %s is below the minimum of %g %%\n", s.Percent, s.Pkg, min)
+	}
+	return len(below) == 0
 }
 
 func splitList(s string) []string {

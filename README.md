@@ -15,9 +15,10 @@ an environment variable, and only the tests that actually reach the mutated
 code run.
 
 With `-mcdc`, the same run also measures **MC/DC coverage** (modified
-condition/decision coverage): for every condition in an `&&`/`||` expression,
-whether some test shows that it changes the outcome on its own. Where none
-does, the report names the missing test case.
+condition/decision coverage): for every condition of every decision — `if`,
+`for` and `switch` conditions, comparisons and `&&`/`||`/`!` expressions
+anywhere — whether some test shows that it changes the outcome on its own.
+Where none does, the report names the missing test case.
 
 > **Status:** early prototype. It works on real-world modules (see
 > [Results](#results)), but the command line and report format may still change.
@@ -44,6 +45,7 @@ mutonce -json report.json -v  # full details
 mutonce -mcdc                 # mutation testing plus MC/DC coverage
 mutonce -mcdc -ops none       # MC/DC coverage only, in seconds
 mutonce -ops none -mcdc-min 100 ./internal/billing   # CI gate: exit code 3 below 100 %
+mutonce -ops none -mcdc-min 95 -mcdc-per-package ./...  # the gate for every package
 ```
 
 A shortened report for the [example module](example) in this repository:
@@ -76,6 +78,7 @@ Bypassable checks (14 in 5 function(s))
 | `-ops ROR,LCR,AOR,SBR,RET,ERR,SEL` | operators to use (default: all); `none` together with `-mcdc` measures MC/DC only |
 | `-mcdc` | also measure MC/DC coverage of the mutated packages (see [MC/DC coverage](#mcdc-coverage)) |
 | `-mcdc-min P` | exit with code 3 if MC/DC is below P percent; implies `-mcdc` |
+| `-mcdc-per-package` | apply `-mcdc-min` to every package instead of the total |
 | `-recheck` | run every mutant twice; changing verdicts are reported as flaky and excluded from the score |
 | `-j N` | parallel test processes (default: number of CPUs) |
 | `-timeout-factor F` | timeout = F × runtime of the tests without mutation + 2 s (default 5) |
@@ -204,23 +207,53 @@ UOI and ABS are left out (rarely productive according to Google).
 ## MC/DC coverage
 
 MC/DC is the coverage criterion of avionics (DO-178C level A) and automotive
-safety standards (ISO 26262). A *decision* is a boolean expression with at
-least two *conditions* joined by `&&` or `||`; a condition is an operand that
-contains no `&&`, `||` or `!` itself. MC/DC asks for every condition to be shown
+safety standards (ISO 26262). A *decision* is a boolean expression made of
+*conditions* and the operators `&&`, `||` and `!`; a condition is an operand
+that contains none of them itself. MC/DC asks for every condition to be shown
 to affect the outcome on its own: two evaluations in which only that condition
-changes, and the outcome changes with it.
+changes, and the outcome changes with it. For a decision with a single
+condition, such as `if err != nil`, that means: the condition was seen both
+true and false.
+
+mutonce measures the decisions at the places [gobco](https://github.com/rillig/gobco)
+counts as conditions, so `-mcdc` can replace it as a condition coverage gate:
+
+- the condition of every `if` and `for` statement, and every case of a
+  `switch` without tag;
+- every case value `x` of a `switch` with tag, as the condition `tag == x`;
+- every type in the cases of a type switch, as `v.(type) == T`;
+- every comparison (`==`, `!=`, `<`, `<=`, `>`, `>=`) and every expression
+  with `&&`, `||` or `!` anywhere else: in `return` statements, assignments,
+  arguments, package-level variables.
+
+A condition that is a comparison inside another condition, as in
+`if f(a == b) && c`, is a decision of its own as well. Constant decisions
+(`if debug`) cannot change and are left out. For decisions with several
+conditions, MC/DC is stricter than condition coverage: seeing each condition
+true and false is necessary, but only a pair of evaluations that differ in
+that condition alone counts.
 
 ```text
-MC/DC: 4 of 8 conditions (50.0 %) in 4 decisions, 1 not measured
-                   Package  Decisions  Never evaluated  Not measured  Conditions  Independent   MC/DC
-  example.com/shop/pricing          1                0             0           2            0   0.0 %
-   example.com/shop/tricky          3                0             1           6            4  66.7 %
+MC/DC: 16 of 28 conditions (57.1 %) in 24 decisions, 1 never evaluated, 1 not measured
+                          Package  Decisions  Never evaluated  Not measured  Conditions  Independent    MC/DC
+  example.com/shop/internal/mathx          3                1             0           3            0    0.0 %
+         example.com/shop/pricing          7                0             0           8            3   37.5 %
+           example.com/shop/stock          2                0             0           2            2  100.0 %
+          example.com/shop/tricky         12                0             1          15           11   73.3 %
 
-Conditions without a shown independent effect (1 decision(s))
+Conditions without a shown independent effect (9 decision(s))
   No pair of test runs changes only this condition and with it the outcome.
+  internal/mathx/mathx.go:9  Clamp  v < lo  only false seen
+  internal/mathx/mathx.go:12  Clamp  v > hi  only false seen
+  internal/mathx/mathx.go:20  Max  a > b  never evaluated
+  pricing/pricing.go:31  Total  it.Qty <= 0  only false seen
   pricing/pricing.go:53  FreeShipping  premium || total > 2500
     premium       both values seen  missing: premium = false, total > 2500 = false → false
     total > 2500  only true seen    missing: premium = false, total > 2500 = false → false
+  pricing/pricing.go:59  Final  err != nil  only false seen
+  pricing/pricing.go:63  Final  !FreeShipping(total, premium)  (FreeShipping(total, premium))  only true seen
+  tricky/tricky.go:22  computeSize  n > Limit  only false seen
+  tricky/tricky.go:113  Note  err != nil  only false seen
 
 Decisions not measured (1)
   Their conditions count as not covered.
@@ -228,23 +261,29 @@ Decisions not measured (1)
 ```
 
 Here the tests only ever ask for free shipping; a single test with a small,
-non-premium order would cover both conditions.
+non-premium order would cover both conditions of `FreeShipping`. A single
+condition is listed on one line with the value that was seen; for a negated
+one, the condition follows in parentheses.
 
 **Decisions that cannot be measured** are listed with the reason, and their
 conditions count as not covered, so 100 % means that every decision was
-measured *and* covered. The reasons are `named bool type` (the probe closure
-returns a plain `bool`), `calls recover` (a closure would stop `recover` from
-working), `more than 32 conditions`, and `probe does not compile` (not observed
-so far). Rewriting such a decision with plain `bool` operands, or as nested
-`if` statements, makes it measurable.
+measured *and* covered. The reasons, all for decisions with several
+conditions, are `named bool type` (the probe closure returns a plain `bool`),
+`calls recover` (a closure would stop `recover` from working), `more than 32
+conditions`, and `probe does not compile` (not observed so far). Rewriting
+such a decision with plain `bool` operands, or as nested `if` statements,
+makes it measurable. Single conditions need no closure and are measured in
+these cases too, unless their named bool type cannot be spelled in the file.
 
 **For CI**, `-mcdc-min P` makes mutonce exit with code 3 when MC/DC is below
 P percent, after the report has been written. The JSON report (`-json`) holds
 the same numbers in `mcdcTotal` and per package in `mcdcPackages`
 (`decisions`, `notMeasured`, `neverEvaluated`, `conditions`, `covered`,
 `percent`), the decisions with their conditions and suggestions in `mcdc`, and
-the unmeasured ones with their `reason` in `mcdcSkipped`. Run mutonce once per
-package pattern to apply different thresholds to different packages.
+the unmeasured ones with their `reason` in `mcdcSkipped`. With
+`-mcdc-per-package`, the threshold applies to every package on its own, and
+each package below it is named. Run mutonce once per package pattern to apply
+different thresholds to different packages.
 
 Exit codes: 0 when the run completed, 1 on errors, 3 when MC/DC is below
 `-mcdc-min`. Surviving mutants do not change the exit code.
@@ -252,8 +291,8 @@ Exit codes: 0 when the run completed, 1 on errors, 3 when MC/DC is below
 **How it is measured.** The decisions are instrumented in the same schema as
 the mutants, and the vectors are recorded in the per-test coverage run that
 happens anyway, so `-mcdc -ops none` costs one build and one run of each test.
-Every condition is wrapped in a probe that notes its value, and the decision
-in a closure holding the vector of one evaluation:
+A decision with several conditions is wrapped in a closure holding the vector
+of one evaluation, and each condition in a probe that notes its value:
 
 ```go
 // premium || total > 2500
@@ -269,6 +308,26 @@ either value when looking for a pair ("unique cause with short circuit", as in
 the MC/DC modes of GCC and LLVM). Only passing tests count. Constant operands
 (`debug && …`) are not conditions, and a decision that is constant as a whole
 is none.
+
+A single condition needs neither: `err != nil` becomes `_moB(7, 0, err != nil)`,
+a plain call that records the value and returns it (the `0` counts the
+negations around it, `!ok` has one). Once both values have been recorded, an
+atomic flag keeps the call cheap, which matters for loop conditions. A switch
+with tag compares a copy of the tag in each case,
+`switch _mot := tag; { case _moB(8, 0, _mot == (x)): … }`, with the same
+semantics: the tag is evaluated once, the cases in order (an `init` statement
+stays in an outer `switch init; { default: … }`, so labels and `break` keep
+their meaning). A type switch records at the start of each clause which of its
+types were tested and with which result; a switch without `default` gets an
+empty one.
+
+**Why single conditions count.** Up to v0.2.0, only decisions with `&&` or
+`||` were measured, as in LLVM, which leaves single conditions to branch
+coverage. Go's own coverage has no branches, only statements, so a gate on
+`go test -cover` cannot tell whether `if err != nil` was ever true. Counting
+single conditions makes `-mcdc` a complete gate on its own, which is why it is
+the default rather than a separate flag; the numbers of earlier versions are
+not comparable.
 
 **MC/DC or mutation score?** They overlap: the ROR and LCR mutants of a
 decision can only be killed by tests that separate its conditions, so a good
@@ -367,10 +426,10 @@ What the runs found, and what the tests written in response showed:
 - **cgo packages** and generated files are skipped; function literals get no
   RET mutants.
 - **MC/DC** covers boolean expressions of the mutated, non-generated files only;
-  cgo packages are not instrumented and do not appear in the report. For
-  decisions with more than 12 conditions, no missing test case is proposed. Like the switches, the probe closures cost a
-  little speed (about 0.3 ms per mutant on `astutil`), so `-mcdc` is off by
-  default.
+  test files, cgo packages and generated files are not instrumented and do
+  not appear in the report. For decisions with more than 12 conditions, no
+  missing test case is proposed. Like the switches, the probes cost a little
+  speed (about 0.3 ms per mutant on `astutil`), so `-mcdc` is off by default.
 - **Equivalent mutants** remain apart from the simple cases above. They are
   the real remaining problem — run time is not anymore.
 

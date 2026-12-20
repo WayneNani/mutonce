@@ -34,10 +34,29 @@ func (g *fileGen) rewrite(excluded, droppedDec map[int]bool) bool {
 			}
 		}
 	}
+	// A switch with tag compares a copy of the tag in its cases once one of
+	// its case decisions is measured.
+	tagged := map[*ast.SwitchStmt]bool{}
+	for _, c := range g.cases {
+		if !droppedDec[c.dec] {
+			tagged[c.sw] = true
+		}
+	}
 	changed := false
 	astutil.Apply(g.file, nil, func(c *astutil.Cursor) bool {
 		orig := c.Node()
 		node := orig
+		switch n := orig.(type) {
+		case *ast.SwitchStmt:
+			if tagged[n] {
+				node = tagSwitch(n)
+				changed = true
+			}
+		case *ast.TypeSwitchStmt:
+			if g.typeSwitchProbes(n, droppedDec) {
+				changed = true
+			}
+		}
 		// SBR goes last, so it wraps whatever the other sites made of the node.
 		sites := slices.Clone(g.plan[orig])
 		slices.SortStableFunc(sites, func(a, b *site) int { return cmpBool(a.op == SBR, b.op == SBR) })
@@ -73,6 +92,24 @@ func (g *fileGen) rewrite(excluded, droppedDec map[int]bool) bool {
 		if id, ok := g.roots[orig]; ok && !droppedDec[id] {
 			node = decisionProbe(node.(ast.Expr), id)
 			changed = true
+		}
+		if p, ok := g.singles[orig]; ok && !droppedDec[p.id] {
+			e := node.(ast.Expr)
+			if p.conv {
+				e = convert("bool", e)
+			}
+			node = singleCall(p.id, p.neg, e)
+			changed = true
+		}
+		if p, ok := g.singleRoots[orig]; ok && !droppedDec[p.id] {
+			node = convert(p.typ, node.(ast.Expr))
+		}
+		if c, ok := g.cases[orig]; ok && tagged[c.sw] {
+			e := ast.Expr(&ast.BinaryExpr{X: ast.NewIdent("_mot"), Op: token.EQL, Y: paren(node.(ast.Expr))})
+			if !droppedDec[c.dec] {
+				e = singleCall(c.dec, 0, e)
+			}
+			node = e
 		}
 		if node != orig {
 			c.Replace(node)

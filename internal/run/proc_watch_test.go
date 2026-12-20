@@ -22,7 +22,7 @@ func TestHelperAllocate(t *testing.T) {
 		for i := range b {
 			b[i] = 1 // touch it so it is resident
 		}
-		keep = append(keep, b)
+		keep = append(keep, b) //nolint:staticcheck // the memory must stay reachable
 	}
 }
 

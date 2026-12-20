@@ -54,29 +54,37 @@ type fileGen struct {
 	funcTypes []*ast.FuncType
 	arid      int // > 0 while inside code that is not worth mutating
 
-	decisions  []Decision
-	inDecision map[ast.Node]bool // logical nodes below the root of a decision
-	conds      map[ast.Node]condRef
-	roots      map[ast.Node]int // decision root -> decision ID
+	decisions   []Decision
+	inDecision  map[ast.Node]bool // nodes of a decision: root, logical nodes, conditions
+	conds       map[ast.Node]condRef
+	roots       map[ast.Node]int         // decision root -> decision ID
+	singles     map[ast.Node]singleProbe // condition -> probe
+	singleRoots map[ast.Node]singleProbe // root of a named bool type -> probe
+	cases       map[ast.Node]caseRef     // case of a switch with tag
+	typeCases   map[*ast.TypeSwitchStmt][][]int
 }
 
 func newFileGen(pkg *packages.Package, file *ast.File, src []byte, opts Options, next, nextDec *int) *fileGen {
 	g := &fileGen{
-		pkg:        pkg,
-		info:       pkg.TypesInfo,
-		fset:       pkg.Fset,
-		file:       file,
-		filename:   pkg.Fset.File(file.Pos()).Name(),
-		src:        src,
-		ops:        opts.Ops,
-		next:       next,
-		mcdc:       opts.MCDC,
-		nextDec:    nextDec,
-		plan:       map[ast.Node][]*site{},
-		imports:    map[string]string{},
-		inDecision: map[ast.Node]bool{},
-		conds:      map[ast.Node]condRef{},
-		roots:      map[ast.Node]int{},
+		pkg:         pkg,
+		info:        pkg.TypesInfo,
+		fset:        pkg.Fset,
+		file:        file,
+		filename:    pkg.Fset.File(file.Pos()).Name(),
+		src:         src,
+		ops:         opts.Ops,
+		next:        next,
+		mcdc:        opts.MCDC,
+		nextDec:     nextDec,
+		plan:        map[ast.Node][]*site{},
+		imports:     map[string]string{},
+		inDecision:  map[ast.Node]bool{},
+		conds:       map[ast.Node]condRef{},
+		roots:       map[ast.Node]int{},
+		singles:     map[ast.Node]singleProbe{},
+		singleRoots: map[ast.Node]singleProbe{},
+		cases:       map[ast.Node]caseRef{},
+		typeCases:   map[*ast.TypeSwitchStmt][][]int{},
 	}
 	for _, spec := range file.Imports {
 		pn := g.info.PkgNameOf(spec)
@@ -124,8 +132,20 @@ func (g *fileGen) collect() {
 		}
 		stack = append(stack, n)
 		aridMarks = append(aridMarks, arid)
-		if e, ok := n.(ast.Expr); ok {
-			g.planDecision(e)
+		// Statements register their conditions before the walk reaches them.
+		switch n := n.(type) {
+		case ast.Expr:
+			g.planDecision(n, false)
+		case *ast.IfStmt:
+			g.planDecision(n.Cond, true)
+		case *ast.ForStmt:
+			if n.Cond != nil {
+				g.planDecision(n.Cond, true)
+			}
+		case *ast.SwitchStmt:
+			g.planSwitch(n)
+		case *ast.TypeSwitchStmt:
+			g.planTypeSwitch(n)
 		}
 
 		switch n := n.(type) {

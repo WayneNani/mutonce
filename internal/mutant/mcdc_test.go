@@ -117,7 +117,9 @@ func TestGenerateDecisions(t *testing.T) {
 	res := generateExample(t, "./...")
 	got := map[string]Decision{}
 	for _, d := range res.Decisions {
-		got[d.Func] = d
+		if len(d.Conds) > 1 {
+			got[d.Func] = d
+		}
 	}
 	for fn, want := range map[string][]string{
 		"FreeShipping": {"premium", "total > 2500"},

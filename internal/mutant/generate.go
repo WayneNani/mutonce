@@ -185,6 +185,7 @@ func generate(pkgs []*packages.Package, opts Options, excluded, excludedDec map[
 			res.Overlay[filename] = buf.Bytes()
 		}
 		if host != "" {
+			res.Overlay[host] = append(res.Overlay[host], runtimeBits(nextDec)...)
 			res.Runtime[pkg.PkgPath] = host
 			pkgErrs, err := typecheck(pkg, res.Overlay)
 			if err != nil {
@@ -284,7 +285,7 @@ func typecheck(pkg *packages.Package, overlay map[string][]byte) ([]typeError, e
 			}
 		},
 	}
-	conf.Check(pkg.PkgPath, fset, files, nil)
+	_, _ = conf.Check(pkg.PkgPath, fset, files, nil) // the errors arrive through conf.Error
 	return errs, nil
 }
 
@@ -402,15 +403,29 @@ func collectGuards(n ast.Node, ids, decs map[int]bool) {
 				ids[id+i] = true
 			}
 		}
-		if call, ok := n.(*ast.CallExpr); ok && len(call.Args) == 3 {
-			if fn, ok := call.Fun.(*ast.Ident); ok && fn.Name == "_moD" {
-				if id, ok := intArg(call.Args[0]); ok {
-					decs[id] = true
-				}
-			}
+		if id, ok := probeCall(n); ok {
+			decs[id] = true
 		}
 		return true
 	})
+}
+
+// probeCall recognises the MC/DC probes _moD(id, …), _moB(id, …) and
+// _moR(id, …) and returns the decision ID.
+func probeCall(n ast.Node) (int, bool) {
+	call, ok := n.(*ast.CallExpr)
+	if !ok {
+		return 0, false
+	}
+	fn, ok := call.Fun.(*ast.Ident)
+	if !ok {
+		return 0, false
+	}
+	switch {
+	case fn.Name == "_moD" && len(call.Args) == 3, fn.Name == "_moB" && len(call.Args) == 3, fn.Name == "_moR" && len(call.Args) == 2:
+		return intArg(call.Args[0])
+	}
+	return 0, false
 }
 
 func guardCall(n ast.Node) (id, count int, ok bool) {

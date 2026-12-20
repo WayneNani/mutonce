@@ -16,6 +16,7 @@ var runtimeImports = [][2]string{
 	{"_moos", "os"},
 	{"_mostrconv", "strconv"},
 	{"_mosync", "sync"},
+	{"_moatomic", "sync/atomic"},
 }
 
 const schemaActiveDecl = `var _moActive, _ = _mostrconv.Atoi(_moos.Getenv("MUTONCE_ACTIVE"))`
@@ -26,6 +27,10 @@ const schemaActiveDecl = `var _moActive, _ = _mostrconv.Atoi(_moos.Getenv("MUTON
 func WithActive(host []byte, id int) []byte {
 	return bytes.Replace(host, []byte(schemaActiveDecl), fmt.Appendf(nil, "const _moActive = %d", id), 1)
 }
+
+// runtimeBits declares _moBits; it is appended once the decisions of the
+// package are known: n is above every decision ID so far.
+func runtimeBits(n int) string { return fmt.Sprintf("\nvar _moBits [%d]uint32\n", n) }
 
 // The variables are initialised before any package-level variable that runs
 // mutated code, because Go orders initialisation by references, including
@@ -103,6 +108,37 @@ func _moD(d int, r bool, v *uint64) bool {
 		_moRecordVec(d, *v, r)
 	}
 	return r
+}
+
+// _moB records the value of a single condition, negated neg times in its
+// decision, and returns it.
+func _moB(d, neg int, c bool) bool {
+	if _moRecPath != "" {
+		_moRecordOne(d, neg, c)
+	}
+	return c
+}
+
+// _moR records the result c (0 or 1) of a type test in a type switch.
+func _moR(d, c int) {
+	if _moRecPath != "" {
+		_moRecordOne(d, 0, c == 1)
+	}
+}
+
+// _moRecordOne records a single condition. A decision with one condition
+// has two vectors; _moBits notes those already recorded without taking the
+// lock, so a condition in a hot loop stays cheap.
+func _moRecordOne(d, neg int, c bool) {
+	bit, v := uint32(1), uint64(1)
+	if c {
+		bit, v = 2, v|1<<32
+	}
+	if _moatomic.LoadUint32(&_moBits[d])&bit != 0 {
+		return
+	}
+	_moatomic.OrUint32(&_moBits[d], bit)
+	_moRecordVec(d, v, c != (neg == 1))
 }
 
 type _moVec struct {

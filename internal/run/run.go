@@ -289,7 +289,7 @@ func Run(cfg Config) (*Report, error) {
 			return nil
 		})
 	}
-	g.Wait()
+	_ = g.Wait() // exec reports its errors in the outcome
 	phase("Run mutants", t)
 	rep.Outcomes = append(rep.Outcomes, outcomes...)
 	sort.Slice(rep.Outcomes, func(i, j int) bool { return rep.Outcomes[i].ID < rep.Outcomes[j].ID })
