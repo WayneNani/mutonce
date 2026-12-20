@@ -817,12 +817,23 @@ func runTests(b *binary, dir string, names []string, env []string, timeout time.
 	run := testRun{dur: time.Since(start), output: out.bytes(), limit: memLimit}
 	var exceeded bool
 	run.maxRSS, exceeded = guard.finished(cmd)
+	settle(&run, ctx.Err() == context.DeadlineExceeded, exceeded, err)
+	return run
+}
+
+// settle sets the verdict of a finished test process. Reaching the memory
+// limit comes first: a process may hang after crashing at the limit until
+// the timeout ends it.
+func settle(run *testRun, timedOut, exceeded bool, err error) {
 	var exit *exec.ExitError
 	switch {
-	case ctx.Err() == context.DeadlineExceeded:
-		run.timedOut = true
 	case exceeded:
 		run.oom = true
+		if timedOut {
+			run.exit = "reached its memory limit and did not exit until the timeout"
+		}
+	case timedOut:
+		run.timedOut = true
 	case err == nil:
 		run.passed = true
 	case !errors.As(err, &exit):
@@ -835,7 +846,6 @@ func runTests(b *binary, dir string, names []string, env []string, timeout time.
 	default:
 		run.exit = exit.Error()
 	}
-	return run
 }
 
 // outOfMemory matches the runtime's messages, e.g. "fatal error: runtime: out

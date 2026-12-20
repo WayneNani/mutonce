@@ -69,7 +69,11 @@ func (g *jobGuard) finished(*exec.Cmd) (int64, bool) {
 	if err != nil {
 		return 0, false
 	}
-	return int64(info.PeakProcessMemoryUsed), false
+	// A process at the limit usually crashes with "out of memory" at once.
+	// Sometimes it hangs in its exit after printing the crash, until the
+	// timeout ends it; the peak still shows that the limit stopped it.
+	peak := int64(info.PeakProcessMemoryUsed)
+	return peak, g.limit > 0 && peak >= g.limit
 }
 
 // memoryStatusEx is MEMORYSTATUSEX, which golang.org/x/sys/windows lacks.

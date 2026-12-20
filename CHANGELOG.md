@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Windows: a mutant that reached its memory limit and then hung in its
+  exit until the timeout was reported as TIMEOUT; it is MEMORY now, as the
+  job's peak memory shows the limit was reached.
+
+### Added
+
+- A mutant that times out reports its peak memory against the limit, which
+  tells a hang from a runaway that was still growing.
+
 ## v0.3.0 (2026-12-20)
 
 ### Changed

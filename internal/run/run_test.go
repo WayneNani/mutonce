@@ -1,6 +1,7 @@
 package run
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -303,5 +304,27 @@ func TestClassifyTimeoutMemory(t *testing.T) {
 	classify(&out, g, testRun{timedOut: true})
 	if out.Status != Timeout || out.Detail != "" {
 		t.Errorf("without peak: %s: %q", out.Status, out.Detail)
+	}
+}
+
+// Reaching the memory limit wins over the timeout: on Windows a process can
+// hang after crashing at its limit until the timeout ends it.
+func TestSettle(t *testing.T) {
+	for _, tc := range []struct {
+		timedOut, exceeded bool
+		err                error
+		oom, timeout, pass bool
+		exit               string
+	}{
+		{timedOut: true, exceeded: true, oom: true, exit: "reached its memory limit and did not exit until the timeout"},
+		{exceeded: true, err: errors.New("x"), oom: true},
+		{timedOut: true, timeout: true},
+		{pass: true},
+	} {
+		var run testRun
+		settle(&run, tc.timedOut, tc.exceeded, tc.err)
+		if run.oom != tc.oom || run.timedOut != tc.timeout || run.passed != tc.pass || run.exit != tc.exit {
+			t.Errorf("timedOut %t, exceeded %t: %+v", tc.timedOut, tc.exceeded, run)
+		}
 	}
 }

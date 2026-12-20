@@ -21,8 +21,9 @@ import (
 type procGuard interface {
 	// started applies the limit right after cmd has started.
 	started(cmd *exec.Cmd) error
-	// finished returns the peak memory of the process and whether the
-	// guard itself stopped it for exceeding the limit.
+	// finished returns the peak memory of the process and whether it
+	// reached the limit: the guard stopped it, or (Windows) its commit
+	// charge hit the limit of its job.
 	finished(cmd *exec.Cmd) (peak int64, exceeded bool)
 }
 
