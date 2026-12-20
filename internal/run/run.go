@@ -709,6 +709,10 @@ func classify(out *Outcome, g group, run testRun) bool {
 		out.Status, out.Detail = Error, run.err.Error()
 	case run.timedOut:
 		out.Status, out.KilledBy = Timeout, g.bin.pkg.Path
+		if run.maxRSS > 0 {
+			// Tells a hang from a runaway that was still growing.
+			out.Detail = fmt.Sprintf("peak memory %d MiB of a %d MiB limit", run.maxRSS>>20, run.limit>>20)
+		}
 	case run.oom:
 		out.Status, out.KilledBy, out.Detail = Memory, g.bin.pkg.Path, run.exit
 	case !run.passed:
@@ -775,6 +779,7 @@ type testRun struct {
 	oom      bool
 	dur      time.Duration
 	maxRSS   int64
+	limit    int64 // memory limit of the run
 	output   []byte
 	exit     string // how a failed process ended, e.g. "exit status 2"
 	err      error
@@ -809,7 +814,7 @@ func runTests(b *binary, dir string, names []string, env []string, timeout time.
 		return testRun{err: err}
 	}
 	err := cmd.Wait()
-	run := testRun{dur: time.Since(start), output: out.bytes()}
+	run := testRun{dur: time.Since(start), output: out.bytes(), limit: memLimit}
 	var exceeded bool
 	run.maxRSS, exceeded = guard.finished(cmd)
 	var exit *exec.ExitError

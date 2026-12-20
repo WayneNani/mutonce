@@ -289,3 +289,19 @@ func TestRuntimeFault(t *testing.T) {
 		}
 	}
 }
+
+// A timeout reports the peak memory, which tells a hang from a runaway
+// that was still growing towards its limit.
+func TestClassifyTimeoutMemory(t *testing.T) {
+	g := group{bin: &binary{pkg: mutant.PkgInfo{Path: "p"}}}
+	var out Outcome
+	classify(&out, g, testRun{timedOut: true, maxRSS: 300 << 20, limit: 512 << 20})
+	if out.Status != Timeout || out.Detail != "peak memory 300 MiB of a 512 MiB limit" {
+		t.Errorf("%s: %q", out.Status, out.Detail)
+	}
+	out = Outcome{}
+	classify(&out, g, testRun{timedOut: true})
+	if out.Status != Timeout || out.Detail != "" {
+		t.Errorf("without peak: %s: %q", out.Status, out.Detail)
+	}
+}
