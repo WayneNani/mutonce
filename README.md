@@ -233,6 +233,15 @@ conditions, MC/DC is stricter than condition coverage: seeing each condition
 true and false is necessary, but only a pair of evaluations that differ in
 that condition alone counts.
 
+On three packages of a real-world application, mutonce and gobco v1.3.4
+found the same 2,782 conditions, at the same positions and with the same
+text, and the same values seen in each; the MC/DC run took 24 s, gobco 66 s.
+The percentages differ, though: gobco counts *outcomes*, two per condition,
+while mutonce counts conditions, so a condition seen only one way costs
+mutonce twice as much. 1,328 of 1,452 conditions covered is 91.5 % for
+mutonce and 95.6 % (2,775 of 2,904 outcomes) for gobco; a gate taken over
+from gobco needs a lower threshold or more tests.
+
 ```text
 MC/DC: 16 of 28 conditions (57.1 %) in 24 decisions, 1 never evaluated, 1 not measured
                           Package  Decisions  Never evaluated  Not measured  Conditions  Independent    MC/DC
@@ -357,10 +366,11 @@ the result with `sort.IsSorted` — that is, with the same mutated `Less`. The
 mutant is killed in about half of the runs, which also shows that mutation
 analysis exposes weak test oracles.
 
-With `-mcdc`, all 1,679 decisions of `golang.org/x/tools` (every package)
-passed the type check and the compiler without a single one being dropped.
-For `astutil`, MC/DC came to 39 of 62 conditions (62.9 %); the mutation
-verdicts were identical with and without it.
+With `-mcdc`, all 13,877 decisions (16,208 conditions) of `golang.org/x/tools`
+v0.53.0 (every package) passed the type check and the compiler in one round,
+without a single one being dropped or left unmeasured. In v0.2.0, which measured `&&`/`||` decisions
+only, `astutil` came to 39 of 62 conditions (62.9 %); the mutation verdicts
+were identical with and without MC/DC.
 
 ### A real-world module
 
