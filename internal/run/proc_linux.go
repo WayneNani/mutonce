@@ -20,6 +20,12 @@ type rlimitGuard struct{ limit int64 }
 
 func newGuard(cmd *exec.Cmd, limit int64) procGuard {
 	ownProcessGroup(cmd)
+	// Under a hard limit of its own, e.g. inside a test that mutonce runs,
+	// mutonce may only lower it.
+	var own unix.Rlimit
+	if err := unix.Getrlimit(unix.RLIMIT_DATA, &own); err == nil && own.Max < uint64(limit) {
+		limit = int64(own.Max)
+	}
 	return rlimitGuard{limit}
 }
 

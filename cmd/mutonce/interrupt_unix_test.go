@@ -100,20 +100,23 @@ func interrupt(t *testing.T, bin, mod, ready string, sig syscall.Signal, env ...
 	// A hang ends here instead of blocking the test.
 	watchdog := time.AfterFunc(time.Minute, func() { _ = cmd.Process.Kill() })
 	defer watchdog.Stop()
+	ended := make(chan error, 1)
+	go func() { ended <- cmd.Wait() }()
 	for {
 		if _, err := os.Stat(ready); err == nil {
 			break
 		}
-		if err := cmd.Process.Signal(syscall.Signal(0)); err != nil {
-			break // reported below
+		select {
+		case err := <-ended:
+			t.Fatalf("mutonce ended before the signal: %v\n%s", err, out.String())
+		case <-time.After(20 * time.Millisecond):
 		}
-		time.Sleep(20 * time.Millisecond)
 	}
 	if err := cmd.Process.Signal(sig); err != nil {
 		t.Errorf("sending the signal: %v", err)
 	}
 	var exit *exec.ExitError
-	if err := cmd.Wait(); !errors.As(err, &exit) || exit.ExitCode() != 1 {
+	if err := <-ended; !errors.As(err, &exit) || exit.ExitCode() != 1 {
 		t.Errorf("mutonce ended with %v, want exit status 1", err)
 	}
 	if got := strings.TrimSpace(out.String()); got != "mutonce: interrupted" {

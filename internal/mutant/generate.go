@@ -42,6 +42,7 @@ type Options struct {
 type Result struct {
 	Mutants  []Mutant
 	Excluded []Mutant // dropped because the schema would not compile
+	Ignored  []Ignored
 	// Decisions are instrumented for MC/DC; SkippedDecisions could not be,
 	// each with its Reason.
 	Decisions        []Decision
@@ -139,6 +140,10 @@ func generate(pkgs []*packages.Package, opts Options, excluded, excludedDec map[
 			if err != nil {
 				return nil, nil, err
 			}
+			ignored, err := ignores(pkg.Fset, file, src)
+			if err != nil {
+				return nil, nil, err
+			}
 			g := newFileGen(pkg, file, src, opts, &next, &nextDec)
 			g.collect()
 			for _, m := range g.mutants {
@@ -146,6 +151,9 @@ func generate(pkgs []*packages.Package, opts Options, excluded, excludedDec map[
 				case selected != nil && !selected(m):
 					drop[m.ID] = true
 					res.Unselected++
+				case ignored[m.Line] != "":
+					drop[m.ID] = true
+					res.Ignored = append(res.Ignored, Ignored{m, ignored[m.Line]})
 				case excluded[m.ID]:
 					res.Excluded = append(res.Excluded, m)
 				default:

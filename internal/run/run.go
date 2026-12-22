@@ -51,6 +51,7 @@ type Config struct {
 	MCDC          bool     // also measure MC/DC coverage of the mutated packages
 	Keep          bool
 	Log           io.Writer
+	Progress      io.Writer // regular progress lines of long steps; nil: none
 }
 
 // Status is the outcome of a mutant.
@@ -88,6 +89,7 @@ type Report struct {
 	Dir              string                  `json:"dir"`
 	Outcomes         []Outcome               `json:"outcomes"`
 	Excluded         []mutant.Mutant         `json:"excluded"`
+	Ignored          []mutant.Ignored        `json:"ignored,omitempty"` // by //mutonce:ignore, with reason
 	Rounds           int                     `json:"rounds"`
 	Binaries         int                     `json:"binaries"`
 	Tests            int                     `json:"tests"`
@@ -95,16 +97,18 @@ type Report struct {
 	Executed         int                     `json:"executed"`
 	Phases           []Phase                 `json:"phases"`
 	BaselineFailures []string                `json:"baselineFailures,omitempty"`
+	BaselineReasons  map[string]string       `json:"baselineReasons,omitempty"` // failing test -> why
 	MemBudget        int64                   `json:"memBudget"`
 	Diff             string                  `json:"diff,omitempty"`
 	DiffFiles        int                     `json:"diffFiles,omitempty"`
 	DiffLines        int                     `json:"diffLines,omitempty"`
 	Unselected       int                     `json:"unselected,omitempty"`
-	SideEffects      []string                `json:"sideEffects,omitempty"` // files test runs left behind (removed again)
+	SideEffects      []string                `json:"sideEffects,omitempty"` // files test runs created, changed or deleted (undone)
 	MCDC             []mutant.DecisionResult `json:"mcdc,omitempty"`
 	MCDCSkipped      []mutant.Decision       `json:"mcdcSkipped,omitempty"` // not measured, with reason
 	MCDCPackages     []MCDCSummary           `json:"mcdcPackages,omitempty"`
 	MCDCTotal        *MCDCSummary            `json:"mcdcTotal,omitempty"`
+	Baseline         *BaselineResult         `json:"baseline,omitempty"`
 	WorkDir          string                  `json:"workDir,omitempty"`
 }
 
@@ -156,6 +160,9 @@ func Run(cfg Config) (result *Report, err error) {
 	if cfg.Log == nil {
 		cfg.Log = io.Discard
 	}
+	if cfg.Progress == nil {
+		cfg.Progress = io.Discard
+	}
 	if cfg.Workers < 1 {
 		cfg.Workers = 1
 	}
@@ -199,6 +206,7 @@ func Run(cfg Config) (result *Report, err error) {
 		return nil, err
 	}
 	phase("Schema + type check", t)
+	rep.Ignored = res.Ignored
 	rep.Excluded, rep.Rounds, rep.Unselected = res.Excluded, res.Rounds, res.Unselected
 	rep.MCDCSkipped = res.SkippedDecisions
 	logf("%d mutants in the schema, %d dropped", len(res.Mutants), len(res.Excluded))
@@ -280,7 +288,8 @@ func Run(cfg Config) (result *Report, err error) {
 		return nil, err
 	}
 	phase("Record per-test coverage", t)
-	rep.Tests, rep.BaselineFailures = tests, failures
+	rep.Tests, rep.BaselineReasons = tests, failures
+	rep.BaselineFailures = slices.Sorted(maps.Keys(failures))
 	for _, d := range res.Decisions {
 		rep.MCDC = append(rep.MCDC, mutant.Analyze(d, vecs[d.ID]))
 	}
@@ -303,16 +312,22 @@ func Run(cfg Config) (result *Report, err error) {
 	logf("%d mutants covered, running %d (%s)", len(covered), len(selected), cfg.Mode)
 
 	t = time.Now()
+	prog := startProgress(cfg.Progress, "mutants run", len(selected))
 	outcomes := make([]Outcome, len(selected))
 	var g errgroup.Group
 	g.SetLimit(cfg.Workers)
 	for i, m := range selected {
 		g.Go(func() error {
 			outcomes[i] = r.exec(m, cov[m.ID])
+			if outcomes[i].Status == Survived {
+				prog.survived.Add(1)
+			}
+			prog.done.Add(1)
 			return nil
 		})
 	}
 	_ = g.Wait() // exec reports its errors in the outcome
+	prog.finish()
 	phase("Run mutants", t)
 	rep.Outcomes = append(rep.Outcomes, outcomes...)
 	sort.Slice(rep.Outcomes, func(i, j int) bool { return rep.Outcomes[i].ID < rep.Outcomes[j].ID })
@@ -400,11 +415,14 @@ func (r *runner) goTestC(overlay, out, pkgPath string) error {
 	return nil
 }
 
+// recordTimeout applies to each test without a mutant.
+const recordTimeout = 10 * time.Minute
+
 // record runs every test once on its own with recording enabled. That costs
 // one run per test, not per test and mutant, and yields the per-test
 // coverage that `go test -cover` cannot provide, plus the MC/DC vectors of
-// all passing tests.
-func (r *runner) record(bins []*binary) (map[int][]testRef, map[int][]mutant.Vector, int, []string, error) {
+// all passing tests. Failing tests are returned with the reason.
+func (r *runner) record(bins []*binary) (map[int][]testRef, map[int][]mutant.Vector, int, map[string]string, error) {
 	type job struct {
 		bin  *binary
 		name string
@@ -426,14 +444,17 @@ func (r *runner) record(bins []*binary) (map[int][]testRef, map[int][]mutant.Vec
 
 	cov := map[int][]testRef{}
 	vecSet := map[int]map[mutant.Vector]bool{}
-	var failures []string
+	failures := map[string]string{}
 	var mu sync.Mutex
 	var g errgroup.Group
 	g.SetLimit(r.cfg.Workers)
 	limit := min(max(1<<30, r.budget/int64(r.cfg.Workers)), r.budget)
+	prog := startProgress(r.cfg.Progress, "tests recorded", len(jobs))
+	defer prog.finish()
 	for _, j := range jobs {
 		g.Go(func() error {
-			run := r.runLimited(j.bin, []string{j.name}, []string{"MUTONCE_RECORD=" + j.file}, 10*time.Minute, limit)
+			run := r.runLimited(j.bin, []string{j.name}, []string{"MUTONCE_RECORD=" + j.file}, recordTimeout, limit)
+			prog.done.Add(1)
 			rec, err := readRecord(j.file)
 			mu.Lock()
 			defer mu.Unlock()
@@ -441,7 +462,7 @@ func (r *runner) record(bins []*binary) (map[int][]testRef, map[int][]mutant.Vec
 				return err
 			}
 			if !run.passed {
-				failures = append(failures, j.bin.pkg.Path+"."+j.name)
+				failures[j.bin.pkg.Path+"."+j.name] = run.failure()
 				return nil // a failing test cannot kill anything
 			}
 			for _, id := range rec.ids {
@@ -478,7 +499,6 @@ func (r *runner) record(bins []*binary) (map[int][]testRef, map[int][]mutant.Vec
 			return refs[i].name < refs[k].name
 		})
 	}
-	sort.Strings(failures)
 	return cov, vecs, len(jobs), failures, nil
 }
 
@@ -812,6 +832,25 @@ type testRun struct {
 	exit     string // how a failed process ended, e.g. "exit status 2"
 	err      error
 }
+
+// failure describes in one line why a run without a mutant failed.
+func (run testRun) failure() string {
+	switch {
+	case run.err != nil:
+		return firstLine(run.err.Error())
+	case run.timedOut:
+		return fmt.Sprintf("still running after %s", recordTimeout)
+	case run.oom:
+		return fmt.Sprintf("exceeded the memory limit of %d MiB (see -mem-budget)", run.limit>>20)
+	}
+	if m := failMessage.FindSubmatch(run.output); m != nil {
+		return string(bytes.TrimSpace(append(m[1], m[2]...)))
+	}
+	return run.exit
+}
+
+// failMessage matches what a failing test logged first, or else a panic.
+var failMessage = regexp.MustCompile(`(?m)(?:^\s*--- FAIL: .*\n)+(\s+\S.*)|^((?:panic|fatal error): .*)`)
 
 // runTests runs the named top-level tests of a binary under a procGuard, so
 // mutants that loop, deadlock or allocate without bound are stopped together

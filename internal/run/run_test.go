@@ -384,3 +384,52 @@ func TestSymlinkedModule(t *testing.T) {
 		t.Errorf("%d of %d mutants covered, want all", rep.Covered, len(rep.Outcomes))
 	}
 }
+
+// A test that fails without a mutant is reported with the reason.
+func TestBaselineReason(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"go.mod": "module reason\n\ngo 1.21\n",
+		"a.go":   "package reason\n\nfunc Positive(n int) bool { return n > 0 }\n",
+		"a_test.go": `package reason
+
+import "testing"
+
+func TestSub(t *testing.T) {
+	t.Run("inner", func(t *testing.T) { t.Fatal("no database") })
+}
+
+func TestPanic(t *testing.T) { panic("boom") }
+
+func TestGood(t *testing.T) { Positive(1) }
+`,
+	})
+	rep := runModule(t, dir)
+	if want := []string{"reason.TestPanic", "reason.TestSub"}; !slices.Equal(rep.BaselineFailures, want) {
+		t.Fatalf("failures %v, want %v", rep.BaselineFailures, want)
+	}
+	var out strings.Builder
+	rep.Print(&out, false)
+	for test, want := range map[string]string{"reason.TestPanic": "panic: boom", "reason.TestSub": "a_test.go:6: no database"} {
+		if got := rep.BaselineReasons[test]; !strings.HasPrefix(got, want) || !strings.Contains(out.String(), got) {
+			t.Errorf("%s: reason %q, want %q, also in the report", test, got, want)
+		}
+	}
+}
+
+func TestFailure(t *testing.T) {
+	for _, tc := range []struct {
+		run  testRun
+		want string
+	}{
+		{testRun{err: errors.New("no such directory\nmore")}, "no such directory"},
+		{testRun{timedOut: true}, "still running after 10m0s"},
+		{testRun{oom: true, limit: 1 << 30}, "exceeded the memory limit of 1024 MiB (see -mem-budget)"},
+		{testRun{output: []byte("--- FAIL: TestX (0.00s)\nFAIL\n"), exit: "exit status 1"}, "exit status 1"},
+		{testRun{exit: "exit status 3"}, "exit status 3"},
+	} {
+		if got := tc.run.failure(); got != tc.want {
+			t.Errorf("%+v: %q, want %q", tc.run, got, tc.want)
+		}
+	}
+}

@@ -33,6 +33,14 @@ func (rep *Report) Print(w io.Writer, verbose bool) {
 		fmt.Fprintf(w, "Mutants:   %d in the schema, %d dropped by the type check (%d round(s))\n",
 			len(rep.Outcomes)+rep.Covered-rep.Executed, len(rep.Excluded), rep.Rounds)
 	}
+	if n := len(rep.Ignored); n > 0 {
+		fmt.Fprintf(w, "Ignored:   %d mutants by //mutonce:ignore\n", n)
+		if verbose {
+			for _, m := range rep.Ignored {
+				fmt.Fprintf(w, "           %s:%d  %s  %s  (%s)\n", rep.rel(m.File), m.Line, m.Op, change(Outcome{Mutant: m.Mutant}), m.Reason)
+			}
+		}
+	}
 	if len(rep.Outcomes) == 0 && rep.MCDCTotal == nil {
 		fmt.Fprintln(w, "\nNo mutants to check.")
 		return
@@ -43,11 +51,11 @@ func (rep *Report) Print(w io.Writer, verbose bool) {
 		fmt.Fprintf(w, "Sample:    ran %d of %d covered mutants\n", rep.Executed, rep.Covered)
 	}
 	for _, f := range rep.BaselineFailures {
-		fmt.Fprintf(w, "WARNING:   test fails even without a mutant: %s\n", f)
+		fmt.Fprintf(w, "WARNING:   test fails even without a mutant: %s\n           %s\n", f, rep.BaselineReasons[f])
 	}
 	if n := len(rep.SideEffects); n > 0 {
 		shown := rep.SideEffects[:min(n, 5)]
-		fmt.Fprintf(w, "Side effects: test runs created %d file(s), removed again in the sandbox: %s",
+		fmt.Fprintf(w, "Side effects: test runs created, changed or deleted %d file(s), undone in the sandbox: %s",
 			n, strings.Join(shown, ", "))
 		if n > len(shown) {
 			fmt.Fprint(w, ", …")
@@ -66,6 +74,7 @@ func (rep *Report) Print(w io.Writer, verbose bool) {
 		rep.list(w, "Flaky: verdict changes when run again", Flaky)
 		rep.list(w, "Errors", Error)
 	}
+	rep.printBaseline(w, verbose)
 	rep.printMCDC(w, verbose)
 
 	fmt.Fprintln(w, "\nTimings:")
