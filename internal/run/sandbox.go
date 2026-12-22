@@ -1,6 +1,7 @@
 package run
 
 import (
+	"context"
 	"io"
 	"io/fs"
 	"os"
@@ -32,9 +33,12 @@ type sandboxes struct {
 	effects map[string]bool            // relative paths of files tests left behind
 }
 
-func newSandboxes(module, work string, n int) (*sandboxes, error) {
+func newSandboxes(ctx context.Context, module, work string, n int) (*sandboxes, error) {
 	s := &sandboxes{module: module, free: make(chan string, n), listing: map[string]map[string]bool{}, effects: map[string]bool{}}
 	for i := range n {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		dst := filepath.Join(work, "sandbox", "w"+strconv.Itoa(i))
 		if err := copyTree(module, dst); err != nil {
 			return nil, err

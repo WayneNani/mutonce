@@ -328,3 +328,25 @@ func TestSettle(t *testing.T) {
 		}
 	}
 }
+
+// A test that does not compile ends the run with the compiler's message.
+func TestBuildError(t *testing.T) {
+	dir := t.TempDir()
+	for name, src := range map[string]string{
+		"go.mod":    "module broken\n\ngo 1.21\n",
+		"a.go":      "package broken\n\nfunc Positive(n int) bool { return n > 0 }\n",
+		"a_test.go": "package broken\n\nimport \"testing\"\n\nfunc TestPositive(t *testing.T) { Positive(\"1\") }\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ops, err := mutant.ParseOps("all")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rep, err := Run(Config{Dir: dir, Patterns: []string{"./..."}, Ops: ops, Workers: 1})
+	if rep != nil || err == nil || !strings.Contains(err.Error(), "a_test.go") {
+		t.Errorf("report %v, error %v; want only the compiler's message", rep, err)
+	}
+}
