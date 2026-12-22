@@ -15,6 +15,7 @@ import (
 	"maps"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -22,6 +23,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -120,6 +122,7 @@ type testRef struct {
 }
 
 type runner struct {
+	ctx     context.Context // done once a signal asks mutonce to stop
 	cfg     Config
 	res     *mutant.Result
 	work    string
@@ -143,8 +146,13 @@ const minMemLimit = 512 << 20
 // defaultMemBudget applies where the free memory cannot be determined.
 const defaultMemBudget = 4 << 30
 
-// Run executes a complete mutation analysis.
-func Run(cfg Config) (*Report, error) {
+// errInterrupted ends a run that SIGINT (Ctrl-C) or SIGTERM stopped.
+var errInterrupted = errors.New("interrupted")
+
+// Run executes a complete mutation analysis. While it has a work directory,
+// it handles SIGINT and SIGTERM: it stops the test processes, removes the
+// directory and returns an error.
+func Run(cfg Config) (result *Report, err error) {
 	if cfg.Log == nil {
 		cfg.Log = io.Discard
 	}
@@ -203,6 +211,20 @@ func Run(cfg Config) (*Report, error) {
 		return rep, nil
 	}
 
+	// Up to here there is nothing to clean up, so a signal may just end
+	// mutonce. From now on it would leave the work directory behind, and
+	// test processes too: they have process groups of their own, which a
+	// Ctrl-C in the terminal does not reach. A second signal ends mutonce at
+	// once, should the cleanup take too long.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	context.AfterFunc(ctx, stop)
+	defer func() {
+		if ctx.Err() != nil {
+			result, err = nil, errInterrupted // whatever failed, failed because of the signal
+		}
+	}()
+
 	work, err := os.MkdirTemp("", "mutonce-")
 	if err != nil {
 		return nil, err
@@ -213,6 +235,7 @@ func Run(cfg Config) (*Report, error) {
 		defer os.RemoveAll(work)
 	}
 	r := &runner{
+		ctx:     ctx,
 		cfg:     cfg,
 		res:     res,
 		work:    work,
@@ -226,7 +249,7 @@ func Run(cfg Config) (*Report, error) {
 		if err != nil {
 			return nil, err
 		}
-		if r.boxes, err = newSandboxes(root, work, cfg.Workers); err != nil {
+		if r.boxes, err = newSandboxes(ctx, root, work, cfg.Workers); err != nil {
 			return nil, fmt.Errorf("creating sandboxes: %w", err)
 		}
 		defer func() { rep.SideEffects = r.boxes.sideEffects() }()
@@ -364,8 +387,13 @@ func (r *runner) buildAll(overlay string, pkgs []mutant.PkgInfo) ([]*binary, err
 }
 
 func (r *runner) goTestC(overlay, out, pkgPath string) error {
-	cmd := exec.Command("go", "test", "-c", "-vet=off", "-overlay="+overlay, "-o", out, pkgPath)
+	cmd := exec.CommandContext(r.ctx, "go", "test", "-c", "-vet=off", "-overlay="+overlay, "-o", out, pkgPath)
+	ownProcessGroup(cmd)
+	cmd.WaitDelay = time.Second
 	cmd.Dir = r.cfg.Dir
+	// A stopped go command leaves its temporary directory behind, so that
+	// goes into the work directory.
+	cmd.Env = append(cmd.Environ(), "GOTMPDIR="+r.work) // Environ sets PWD to cmd.Dir
 	if output, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("go test -c %s: %v\n%s", pkgPath, err, output)
 	}
@@ -384,7 +412,7 @@ func (r *runner) record(bins []*binary) (map[int][]testRef, map[int][]mutant.Vec
 	}
 	var jobs []job
 	for _, b := range bins {
-		names, err := listTests(b)
+		names, err := listTests(r.ctx, b)
 		if err != nil {
 			return nil, nil, 0, nil, err
 		}
@@ -466,8 +494,8 @@ func cmpBool(a, b bool) int {
 
 var testName = regexp.MustCompile(`^(Test|Example|Fuzz)\w*$`)
 
-func listTests(b *binary) ([]string, error) {
-	cmd := exec.Command(b.path, "-test.list", ".")
+func listTests(ctx context.Context, b *binary) ([]string, error) {
+	cmd := exec.CommandContext(ctx, b.path, "-test.list", ".")
 	cmd.Dir = b.pkg.Dir
 	cmd.Env = cleanEnv()
 	out, err := cmd.Output()
@@ -566,15 +594,15 @@ func (r *runner) memLimit(g group) int64 {
 // runLimited reserves the memory limit from the shared budget for the
 // duration of the run.
 func (r *runner) runLimited(b *binary, names, env []string, timeout time.Duration, limit int64) testRun {
-	if err := r.mem.Acquire(context.Background(), limit); err != nil {
+	if err := r.mem.Acquire(r.ctx, limit); err != nil {
 		return testRun{err: err}
 	}
 	defer r.mem.Release(limit)
 	if r.boxes == nil {
-		return runTests(b, b.pkg.Dir, names, env, timeout, limit)
+		return runTests(r.ctx, b, b.pkg.Dir, names, env, timeout, limit)
 	}
 	return r.boxes.run(b.pkg.Dir, func(dir string) testRun {
-		return runTests(b, dir, names, env, timeout, limit)
+		return runTests(r.ctx, b, dir, names, env, timeout, limit)
 	})
 }
 
@@ -788,8 +816,8 @@ type testRun struct {
 // runTests runs the named top-level tests of a binary under a procGuard, so
 // mutants that loop, deadlock or allocate without bound are stopped together
 // with any child processes.
-func runTests(b *binary, dir string, names []string, env []string, timeout time.Duration, memLimit int64) testRun {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+func runTests(ctx context.Context, b *binary, dir string, names []string, env []string, timeout time.Duration, memLimit int64) testRun {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	quoted := make([]string, len(names))
 	for i, n := range names {

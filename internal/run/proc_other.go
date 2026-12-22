@@ -11,6 +11,7 @@ import (
 // timeout and the shared memory budget apply.
 type noGuard struct{}
 
+func ownProcessGroup(*exec.Cmd)                  {}
 func newGuard(*exec.Cmd, int64) procGuard        { return noGuard{} }
 func (noGuard) started(*exec.Cmd) error          { return nil }
 func (noGuard) finished(*exec.Cmd) (int64, bool) { return 0, false }

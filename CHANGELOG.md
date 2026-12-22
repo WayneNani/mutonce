@@ -7,6 +7,10 @@
 - Windows: a mutant that reached its memory limit and then hung in its
   exit until the timeout was reported as TIMEOUT; it is MEMORY now, as the
   job's peak memory shows the limit was reached.
+- Ctrl-C and SIGTERM left the work directory in the temporary directory and,
+  on Unix, the running test processes alive, without their timeout. mutonce
+  now stops them, removes the directory and exits with status 1; a second
+  signal ends it at once.
 
 ### Added
 

@@ -16,6 +16,10 @@ type jobGuard struct {
 	job   windows.Handle
 }
 
+// ownProcessGroup does nothing: only a job, as for the test processes, would
+// kill the children too, and those of the go command end by themselves.
+func ownProcessGroup(*exec.Cmd) {}
+
 func newGuard(cmd *exec.Cmd, limit int64) procGuard {
 	g := &jobGuard{limit: limit}
 	cmd.Cancel = func() error {
