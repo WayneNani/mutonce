@@ -350,3 +350,37 @@ func TestBuildError(t *testing.T) {
 		t.Errorf("report %v, error %v; want only the compiler's message", rep, err)
 	}
 }
+
+// A module below a symlink, as in every temporary directory on macOS:
+// the go command must see it under the path the overlay uses, or it builds
+// the tests without the mutants.
+func TestSymlinkedModule(t *testing.T) {
+	dir := t.TempDir()
+	mod, link := filepath.Join(dir, "real", "mod"), filepath.Join(dir, "link")
+	if err := os.MkdirAll(mod, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, src := range map[string]string{
+		"go.mod":    "module linked\n\ngo 1.21\n",
+		"a.go":      "package linked\n\nfunc Positive(n int) bool { return n > 0 }\n",
+		"a_test.go": "package linked\n\nimport \"testing\"\n\nfunc TestPositive(t *testing.T) {\n\tif !Positive(1) || Positive(0) {\n\t\tt.Fatal()\n\t}\n}\n",
+	} {
+		if err := os.WriteFile(filepath.Join(mod, name), []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(filepath.Dir(mod), link); err != nil {
+		t.Skip("symlinks are not available: ", err)
+	}
+	ops, err := mutant.ParseOps("all")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rep, err := Run(Config{Dir: filepath.Join(link, "mod"), Patterns: []string{"./..."}, Ops: ops, Workers: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Covered == 0 || rep.Covered != len(rep.Outcomes) {
+		t.Errorf("%d of %d mutants covered, want all", rep.Covered, len(rep.Outcomes))
+	}
+}

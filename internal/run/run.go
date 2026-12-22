@@ -393,7 +393,7 @@ func (r *runner) goTestC(overlay, out, pkgPath string) error {
 	cmd.Dir = r.cfg.Dir
 	// A stopped go command leaves its temporary directory behind, so that
 	// goes into the work directory.
-	cmd.Env = append(os.Environ(), "GOTMPDIR="+r.work)
+	cmd.Env = append(cmd.Environ(), "GOTMPDIR="+r.work) // Environ sets PWD to cmd.Dir
 	if output, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("go test -c %s: %v\n%s", pkgPath, err, output)
 	}
