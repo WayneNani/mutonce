@@ -1,0 +1,189 @@
+  17-17 ROR: len(str.Repeat("a", 3)) > 2  →  len(str.Repeat("a", 3)) >= 2
+  17-17 ROR: len(str.Repeat("a", 3)) > 2  →  len(str.Repeat("a", 3)) != 2
+  17-17 ROR: len(str.Repeat("a", 3)) > 2  →  false
+Arid
+  20-28 RET: func Arid  →  body removed [function]
+  26-26 SBR: _ = make([]int, n+1, n+2)  →  statement removed
+  27-27 SBR: log.Fatal(n - 1)  →  statement removed
+  26-26 AOR: n+1  →  n - 1
+  27-27 AOR: n - 1  →  n + 1
+Guards
+  30-55 RET: func Guards  →  returns zero values [function]
+  31-50 SBR: for i, x := range xs { …  →  statement removed
+  51-53 SBR: if p == nil { …  →  statement removed [guard]
+  32-34 SBR: if x > 1 { …  →  statement removed [guard]
+  35-37 SBR: if x > 2 { …  →  statement removed [guard]
+  38-40 SBR: if x > 3 { …  →  statement removed
+  41-45 SBR: if x > 4 { …  →  statement removed
+  46-49 SBR: if i > 5 && x > 6 { …  →  statement removed [guard]
+  32-32 ROR: x > 1  →  x >= 1 [guard]
+  32-32 ROR: x > 1  →  x != 1 [guard]
+  32-32 ROR: x > 1  →  false [guard]
+  35-35 ROR: x > 2  →  x >= 2 [guard]
+  35-35 ROR: x > 2  →  x != 2 [guard]
+  35-35 ROR: x > 2  →  false [guard]
+  36-36 SBR: panic("x")  →  statement removed
+  38-38 ROR: x > 3  →  x >= 3
+  38-38 ROR: x > 3  →  x != 3
+  38-38 ROR: x > 3  →  false
+  39-39 SBR: n++  →  statement removed
+  41-41 ROR: x > 4  →  x >= 4
+  41-41 ROR: x > 4  →  x != 4
+  41-41 ROR: x > 4  →  false
+  44-44 SBR: n--  →  statement removed
+  46-46 LCR: i > 5 && x > 6  →  i > 5 [guard]
+  46-46 LCR: i > 5 && x > 6  →  x > 6 [guard]
+  46-46 LCR: i > 5 && x > 6  →  i > 5 == x > 6 [guard]
+  46-46 LCR: i > 5 && x > 6  →  false [guard]
+  46-46 ROR: i > 5  →  i >= 5 [guard]
+  46-46 ROR: i > 5  →  i != 5 [guard]
+  46-46 ROR: i > 5  →  false [guard]
+  46-46 ROR: x > 6  →  x >= 6 [guard]
+  46-46 ROR: x > 6  →  x != 6 [guard]
+  46-46 ROR: x > 6  →  false [guard]
+  47-47 SBR: n = max(x, n)  →  statement removed
+  48-48 SBR: return n  →  statement removed
+  51-51 ROR: p == nil  →  true [guard]
+  51-51 ROR: p == nil  →  false [guard]
+  52-52 SBR: return  →  statement removed
+Errors
+  57-65 RET: func Errors  →  returns zero values [function]
+  57-65 RET: func Errors  →  returns an error [function]
+  58-60 SBR: if err != nil { …  →  statement removed [error-path]
+  61-63 SBR: if nil == err { …  →  statement removed [error-path]
+  58-58 ROR: err != nil  →  true [error-path]
+  58-58 ROR: err != nil  →  false [error-path]
+  59-59 SBR: return 1, err  →  statement removed [error-path]
+  59-59 ERR: return 1, err  →  return 1, nil [error-path]
+  61-61 ROR: nil == err  →  true [error-path]
+  61-61 ROR: nil == err  →  false [error-path]
+  62-62 SBR: return 2, nil  →  statement removed
+Both
+  67-67 RET: func Both  →  returns zero values [function]
+  67-67 RET: func Both  →  returns an error [function]
+  67-67 ERR: return 3, errors.New("both")  →  return 3, nil [error-path]
+Zeros
+  69-69 RET: func Zeros  →  returns an error [function]
+NonZeros
+  71-71 RET: func NonZeros  →  returns zero values [function]
+NoError
+  73-73 RET: func NoError  →  returns zero values [function]
+Calls
+  75-75 RET: func Calls  →  returns zero values [function]
+Forward
+  77-77 RET: func Forward  →  returns zero values [function]
+Single
+  79-79 RET: func Single  →  body removed [function]
+Returns
+  85-88 RET: func Returns  →  body removed [function]
+  86-86 SBR: n++  →  statement removed
+Lengths
+  90-92 RET: func Lengths  →  returns zero values [function]
+  91-91 LCR: len(s)+len(t) == 0 || cap(s) > 0 || 0 != u || name != "" || len(s)-len(t) == 0 || len(s) == 1  →  len(s)+len(t) == 0 || cap(s) > 0 || 0 != u || name != "" || len(s)-len(t) == 0
+  91-91 LCR: len(s)+len(t) == 0 || cap(s) > 0 || 0 != u || name != "" || len(s)-len(t) == 0 || len(s) == 1  →  len(s) == 1
+  91-91 LCR: len(s)+len(t) == 0 || cap(s) > 0 || 0 != u || name != "" || len(s)-len(t) == 0 || len(s) == 1  →  len(s)+len(t) == 0 || cap(s) > 0 || 0 != u || name != "" || len(s)-len(t) == 0 != len(s) == 1
+  91-91 LCR: len(s)+len(t) == 0 || cap(s) > 0 || 0 != u || name != "" || len(s)-len(t) == 0 || len(s) == 1  →  true
+  91-91 LCR: len(s)+len(t) == 0 || cap(s) > 0 || 0 != u || name != "" || len(s)-len(t) == 0  →  len(s)+len(t) == 0 || cap(s) > 0 || 0 != u || name != ""
+  91-91 LCR: len(s)+len(t) == 0 || cap(s) > 0 || 0 != u || name != "" || len(s)-len(t) == 0  →  len(s)-len(t) == 0
+  91-91 LCR: len(s)+len(t) == 0 || cap(s) > 0 || 0 != u || name != "" || len(s)-len(t) == 0  →  len(s)+len(t) == 0 || cap(s) > 0 || 0 != u || name != "" != len(s)-len(t) == 0
+  91-91 LCR: len(s)+len(t) == 0 || cap(s) > 0 || 0 != u || name != "" || len(s)-len(t) == 0  →  true
+  91-91 LCR: len(s)+len(t) == 0 || cap(s) > 0 || 0 != u || name != ""  →  len(s)+len(t) == 0 || cap(s) > 0 || 0 != u
+  91-91 LCR: len(s)+len(t) == 0 || cap(s) > 0 || 0 != u || name != ""  →  name != ""
+  91-91 LCR: len(s)+len(t) == 0 || cap(s) > 0 || 0 != u || name != ""  →  len(s)+len(t) == 0 || cap(s) > 0 || 0 != u != name != ""
+  91-91 LCR: len(s)+len(t) == 0 || cap(s) > 0 || 0 != u || name != ""  →  true
+  91-91 LCR: len(s)+len(t) == 0 || cap(s) > 0 || 0 != u  →  len(s)+len(t) == 0 || cap(s) > 0
+  91-91 LCR: len(s)+len(t) == 0 || cap(s) > 0 || 0 != u  →  0 != u
+  91-91 LCR: len(s)+len(t) == 0 || cap(s) > 0 || 0 != u  →  len(s)+len(t) == 0 || cap(s) > 0 != 0 != u
+  91-91 LCR: len(s)+len(t) == 0 || cap(s) > 0 || 0 != u  →  true
+  91-91 LCR: len(s)+len(t) == 0 || cap(s) > 0  →  len(s)+len(t) == 0
+  91-91 LCR: len(s)+len(t) == 0 || cap(s) > 0  →  cap(s) > 0
+  91-91 LCR: len(s)+len(t) == 0 || cap(s) > 0  →  len(s)+len(t) == 0 != cap(s) > 0
+  91-91 LCR: len(s)+len(t) == 0 || cap(s) > 0  →  true
+  91-91 ROR: len(s)+len(t) == 0  →  len(s)+len(t) >= 0
+  91-91 ROR: len(s)+len(t) == 0  →  false
+  91-91 AOR: len(s)+len(t)  →  len(s) - len(t)
+  91-91 ROR: cap(s) > 0  →  cap(s) >= 0
+  91-91 ROR: cap(s) > 0  →  false
+  91-91 ROR: 0 != u  →  0 > u
+  91-91 ROR: 0 != u  →  true
+  91-91 ROR: name != ""  →  name < ""
+  91-91 ROR: name != ""  →  true
+  91-91 ROR: len(s)-len(t) == 0  →  len(s)-len(t) <= 0
+  91-91 ROR: len(s)-len(t) == 0  →  len(s)-len(t) >= 0
+  91-91 ROR: len(s)-len(t) == 0  →  false
+  91-91 AOR: len(s)-len(t)  →  len(s) + len(t)
+  91-91 ROR: len(s) == 1  →  len(s) <= 1
+  91-91 ROR: len(s) == 1  →  len(s) >= 1
+  91-91 ROR: len(s) == 1  →  false
+Exclusive
+  94-96 RET: func Exclusive  →  returns zero values [function]
+  95-95 LCR: n == 1 || n == 2  →  n == 1
+  95-95 LCR: n == 1 || n == 2  →  n == 2
+  95-95 LCR: n == 1 || n == 2  →  true
+  95-95 ROR: n == 1  →  n <= 1
+  95-95 ROR: n == 1  →  n >= 1
+  95-95 ROR: n == 1  →  false
+  95-95 ROR: n == 2  →  n <= 2
+  95-95 ROR: n == 2  →  n >= 2
+  95-95 ROR: n == 2  →  false
+  95-95 LCR: n == 1 || k == 2  →  n == 1
+  95-95 LCR: n == 1 || k == 2  →  k == 2
+  95-95 LCR: n == 1 || k == 2  →  n == 1 != k == 2
+  95-95 LCR: n == 1 || k == 2  →  true
+  95-95 ROR: n == 1  →  n <= 1
+  95-95 ROR: n == 1  →  n >= 1
+  95-95 ROR: n == 1  →  false
+  95-95 ROR: k == 2  →  k <= 2
+  95-95 ROR: k == 2  →  k >= 2
+  95-95 ROR: k == 2  →  false
+  95-95 LCR: n == 1 || n == k  →  n == 1
+  95-95 LCR: n == 1 || n == k  →  n == k
+  95-95 LCR: n == 1 || n == k  →  n == 1 != n == k
+  95-95 LCR: n == 1 || n == k  →  true
+  95-95 ROR: n == 1  →  n <= 1
+  95-95 ROR: n == 1  →  n >= 1
+  95-95 ROR: n == 1  →  false
+  95-95 ROR: n == k  →  n <= k
+  95-95 ROR: n == k  →  n >= k
+  95-95 ROR: n == k  →  false
+Constants
+  98-98 RET: func Constants  →  returns zero values [function]
+  98-98 ROR: n < Limit  →  n <= Limit
+  98-98 ROR: n < Limit  →  n != Limit
+  98-98 ROR: n < Limit  →  false
+  98-98 ROR: n == Limit  →  true
+  98-98 ROR: n == Limit  →  false
+  98-98 ROR: d != Second  →  true
+  98-98 ROR: d != Second  →  false
+Arithmetic
+  100-102 RET: func Arithmetic  →  returns zero values [function]
+  101-101 AOR: a - b*a/b%3  →  a + b*a/b%3
+  101-101 AOR: b*a/b%3  →  b*a/b * 3
+  101-101 AOR: b*a/b  →  b*a * b
+  101-101 AOR: b*a  →  b / a
+  101-101 AOR: -f + 2.5  →  -f - 2.5
+  101-101 AOR: d - 3  →  d + 3
+Shifts
+  104-104 RET: func Shifts  →  returns zero values [function]
+Literal
+  106-114 RET: func Literal  →  returns zero values [function]
+Literal.func
+  108-110 SBR: if n > len(xs) { …  →  statement removed [guard]
+  111-111 SBR: n++  →  statement removed
+  108-108 ROR: n > len(xs)  →  n >= len(xs) [guard]
+  108-108 ROR: n > len(xs)  →  n != len(xs) [guard]
+  108-108 ROR: n > len(xs)  →  false [guard]
+  109-109 SBR: return fmt.Errorf("%d", n)  →  statement removed [error-path]
+  109-109 ERR: return fmt.Errorf("%d", n)  →  return nil [error-path]
+(*T).Method
+  116-116 RET: func (*T).Method  →  returns zero values [function]
+(T).Value
+  118-118 RET: func (T).Value  →  returns zero values [function]
+Select
+  120-133 RET: func Select  →  returns zero values [function]
+  121-125 SBR: select { …  →  statement removed
+  126-130 SBR: select { …  →  statement removed
+  131-131 SBR: c <- 2  →  statement removed
+  124-124 SEL: select { … default: … }  →  default clause removed
+  123-123 SBR: return v  →  statement removed
+  128-128 SBR: return v  →  statement removed
