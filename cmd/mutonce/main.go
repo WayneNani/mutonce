@@ -34,7 +34,7 @@ func main() {
 	limit := flag.Int("limit", 0, "run only an even sample of N covered mutants")
 	diff := flag.String("diff", "", "only mutate lines changed since this git ref, e.g. main or HEAD~1")
 	tests := flag.String("tests", "", "packages whose tests run, comma-separated, e.g. ./... (default: the mutated packages)")
-	baseline := flag.String("baseline", "", "exit with code 3 if a mutant is undetected (survived or not covered) that is not in this file")
+	baseline := flag.String("baseline", "", "exit with code 3 if a mutant is undetected that is not in this file")
 	update := flag.Bool("update-baseline", false, "write the undetected mutants to the -baseline file instead of comparing with it")
 	github := flag.Bool("github", false, "also print undetected mutants, with -baseline only new ones, as GitHub Actions annotations")
 	jsonOut := flag.String("json", "", "also write the result as JSON to this file")
@@ -141,7 +141,7 @@ func main() {
 		}
 	}
 	ok := *mcdcMin == 0 || mcdcGate(os.Stderr, rep, *mcdcMin, *perPkg)
-	if b := rep.Baseline; b != nil && len(b.New) > 0 {
+	if b := rep.Gate; b != nil && len(b.New) > 0 {
 		fmt.Fprintf(os.Stderr, "mutonce: %d undetected mutant(s) not in %s\n", len(b.New), b.File)
 		ok = false
 	}

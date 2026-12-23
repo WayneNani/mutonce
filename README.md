@@ -96,6 +96,10 @@ Bypassable checks (14 in 5 function(s))
 Steps that take longer than ten seconds report their progress on a terminal
 and with `-v`.
 
+Exit codes: 0 when the run completed, 1 on errors, 3 when a gate fails: MC/DC
+is below `-mcdc-min`, or a mutant is not in the `-baseline`. Without
+`-baseline`, surviving mutants do not change the exit code.
+
 ### Mutation gate
 
 A minimum score punishes old code for new gaps and hides new gaps behind old
@@ -111,8 +115,9 @@ A mutant is undetected if it survives, if no passing test reaches it, or if it
 could not be run: otherwise deleting a test would satisfy the gate. The list
 holds file, function, operator and code of each mutant but no line numbers, so
 moving code does not matter; of identical mutants in a function, the number
-counts. An empty file is a valid start for `-diff`. `-recheck` keeps flaky
-mutants from failing the gate.
+counts. Update a list with the same packages and `-ops` every time; entries of
+packages left out are dropped. An empty file is a valid start for `-diff`.
+`-recheck` keeps flaky mutants from failing the gate.
 
 With `-github`, every line with such mutants gets a warning in the pull
 request. GitHub shows at most ten per step; the report lists them all.
@@ -345,10 +350,6 @@ the unmeasured ones with their `reason` in `mcdcSkipped`. With
 `-mcdc-per-package`, the threshold applies to every package on its own, and
 each package below it is named. Run mutonce once per package pattern to apply
 different thresholds to different packages.
-
-Exit codes: 0 when the run completed, 1 on errors, 3 when a gate fails: MC/DC
-is below `-mcdc-min`, or a mutant is not in the `-baseline`. Without
-`-baseline`, surviving mutants do not change the exit code.
 
 **How it is measured.** The decisions are instrumented in the same schema as
 the mutants, and the vectors are recorded in the per-test coverage run that

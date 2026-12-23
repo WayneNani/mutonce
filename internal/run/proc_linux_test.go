@@ -64,8 +64,8 @@ func TestInheritedLimit(t *testing.T) {
 	if err := unix.Getrlimit(unix.RLIMIT_DATA, &own); err != nil {
 		t.Fatal(err)
 	}
-	max := min(own.Max, 2<<30)
-	lim := unix.Rlimit{Cur: max, Max: max}
+	hard := min(own.Max, 2<<30)
+	lim := unix.Rlimit{Cur: hard, Max: hard}
 	if err := unix.Setrlimit(unix.RLIMIT_DATA, &lim); err != nil {
 		t.Fatal(err)
 	}

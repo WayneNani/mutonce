@@ -1,8 +1,6 @@
 package mutant
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -11,11 +9,7 @@ import (
 func generateSource(t *testing.T, ops, src string) (*Result, error) {
 	t.Helper()
 	dir := t.TempDir()
-	for name, data := range map[string]string{"go.mod": "module m\n\ngo 1.24\n", "a.go": src} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
+	writeFiles(t, dir, map[string]string{"go.mod": "module m\n\ngo 1.24\n", "a.go": src})
 	set, err := ParseOps(ops)
 	if err != nil {
 		t.Fatal(err)

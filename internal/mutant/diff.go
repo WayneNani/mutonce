@@ -74,9 +74,9 @@ func ChangedLines(dir, ref string) (Changes, error) {
 		return nil, err
 	}
 	root = strings.TrimSpace(root)
-	// The prefix may be configured otherwise, and an added line must not look
-	// like a header: "++ b/x.go" would become "+++ b/x.go".
-	diff, err := git(dir, "-c", "core.quotePath=false", "diff", "--unified=0", "--no-color", "--no-ext-diff",
+	// Prefixes and relative paths may be configured otherwise, and an added
+	// line must not look like a header: "++ b/x.go" would become "+++ b/x.go".
+	diff, err := git(dir, "-c", "core.quotePath=false", "diff", "--unified=0", "--no-color", "--no-ext-diff", "--no-relative",
 		"--src-prefix=a/", "--dst-prefix=b/", "--output-indicator-new= ", ref, "--", ".")
 	if err != nil {
 		return nil, err

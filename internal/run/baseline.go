@@ -3,6 +3,7 @@ package run
 import (
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -18,8 +19,8 @@ import (
 // counted instead.
 type Baseline map[string]int
 
-// BaselineResult compares a run with a baseline.
-type BaselineResult struct {
+// GateResult compares a run with a baseline.
+type GateResult struct {
 	File  string    `json:"file"`
 	Known int       `json:"known"`           // undetected and in the baseline
 	Stale int       `json:"stale,omitempty"` // in the baseline, but not undetected any more (full runs only)
@@ -73,12 +74,8 @@ func (rep *Report) WriteBaseline(file string) error {
 // CompareBaseline notes which undetected mutants are not in the baseline.
 // Among identical mutants of a function, the last ones count as new.
 func (rep *Report) CompareBaseline(file string, known Baseline) {
-	res := &BaselineResult{File: file, New: []Outcome{}}
-	left := map[string]int{}
-	for k, n := range known {
-		left[k] = n
-		res.Stale += n
-	}
+	res := &GateResult{File: file, New: []Outcome{}}
+	left := maps.Clone(known)
 	for _, o := range rep.undetected() {
 		k := baselineKey(o.Mutant)
 		if left[k] == 0 {
@@ -87,12 +84,13 @@ func (rep *Report) CompareBaseline(file string, known Baseline) {
 		}
 		left[k]--
 		res.Known++
-		res.Stale--
 	}
-	if rep.Diff != "" || rep.Executed < rep.Covered {
-		res.Stale = 0 // most mutants did not run
+	if rep.Diff == "" && rep.Executed == rep.Covered { // else most mutants did not run
+		for _, n := range left {
+			res.Stale += n
+		}
 	}
-	rep.Baseline = res
+	rep.Gate = res
 }
 
 // undetected lists the mutants that no test detects: survivors and code no
@@ -108,21 +106,21 @@ func (rep *Report) undetected() []Outcome {
 	return out
 }
 
-func (rep *Report) printBaseline(w io.Writer, verbose bool) {
-	b := rep.Baseline
+func (rep *Report) printGate(w io.Writer, verbose bool) {
+	b := rep.Gate
 	if b == nil {
 		return
 	}
 	fmt.Fprintf(w, "\nBaseline %s: %d undetected mutant(s) known, %d new\n", b.File, b.Known, len(b.New))
 	if b.Stale > 0 {
-		fmt.Fprintf(w, "  %d of its entries did not come up in this run; -update-baseline removes them.\n", b.Stale)
+		fmt.Fprintf(w, "  %d of its entries did not come up; -update-baseline with the same packages and -ops removes them.\n", b.Stale)
 	}
 	shown := b.New
 	if !verbose && len(shown) > detailLimit {
 		shown = shown[:detailLimit]
 	}
 	for _, o := range shown {
-		fmt.Fprintf(w, "  %s:%d  %s  %s  %s  %s\n", rep.rel(o.File), o.Line, funcLabel(o), o.Op, change(o), o.Status)
+		fmt.Fprintf(w, "  %s:%d  %s  %s  %s  %s\n", rep.rel(o.File), o.Line, funcLabel(o), o.Op, change(o.Mutant), o.Status)
 	}
 	if len(shown) < len(b.New) {
 		fmt.Fprintf(w, "  … and %d more (-v shows all, -json saves them)\n", len(b.New)-len(shown))

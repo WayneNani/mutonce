@@ -21,14 +21,16 @@
   longer dangle in the sandbox.
 - `-diff` overlooked files with a space in their path, untracked files with
   non-ASCII names, and all files if git is configured with other diff
-  prefixes (`diff.mnemonicPrefix`, `diff.noprefix`).
+  prefixes (`diff.mnemonicPrefix`, `diff.noprefix`) or, for a module in a
+  subdirectory, with `diff.relative`.
 - Linux: under a hard memory limit of its own (`ulimit -d`), mutonce could not
   start test processes with a higher one.
 
 ### Added
 
 - `-baseline` fails the run (exit code 3) on undetected mutants that are not
-  in a checked-in list, `-update-baseline` writes the list.
+  in a checked-in list, `-update-baseline` writes the list. The JSON report
+  has the comparison as `gate`.
 - `-github` prints undetected mutants as annotations for pull requests.
 - `//mutonce:ignore <reason>` leaves out the mutants of a line or function.
 - A test that fails without a mutant is reported with the reason, in the JSON

@@ -12,16 +12,6 @@ import (
 
 func TestChangedLines(t *testing.T) {
 	dir := t.TempDir()
-	write := func(name, data string) {
-		t.Helper()
-		p := filepath.Join(dir, name)
-		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(p, []byte(data), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
 	run := func(args ...string) {
 		t.Helper()
 		cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"}, args...)...)
@@ -31,24 +21,30 @@ func TestChangedLines(t *testing.T) {
 		}
 	}
 	lines := strings.Split("1 2 3 4 5 6 7 8 9", " ")
-	write("mod/a.go", strings.Join(lines, "\n")+"\n")
-	write("mod/gone.go", "x\n")
-	write("mod/a_test.go", "x\n")
-	write("mod/ä b.go", "x\n")
-	write("outside.go", "x\n")
+	writeFiles(t, dir, map[string]string{
+		"mod/a.go":      strings.Join(lines, "\n") + "\n",
+		"mod/gone.go":   "x\n",
+		"mod/a_test.go": "x\n",
+		"mod/ä b.go":    "x\n",
+		"outside.go":    "x\n",
+	})
 	run("init", "-q")
 	run("add", ".")
 	run("commit", "-q", "-m", "start")
 
 	lines[1] = "two"             // one line changed
 	lines[4] = "five\n++ b/b.go" // one line became two, one of which looks like a header in the diff
-	write("mod/a.go", strings.Join(append(lines[:7:7], lines[8:]...), "\n")+"\n")
-	write("mod/a_test.go", "y\n")
-	write("mod/ä b.go", "y\n")
-	write("mod/new ö.go", "a\nb\n")
+	writeFiles(t, dir, map[string]string{
+		"mod/a.go":      strings.Join(append(lines[:7:7], lines[8:]...), "\n") + "\n",
+		"mod/a_test.go": "y\n",
+		"mod/ä b.go":    "y\n",
+		"mod/new ö.go":  "a\nb\n",
+		"mod/new.txt":   "a\n",
+		"outside.go":    "y\n",
+	})
+	// Neither may keep files from being found.
 	run("config", "diff.mnemonicPrefix", "true")
-	write("mod/new.txt", "a\n")
-	write("outside.go", "y\n")
+	run("config", "diff.relative", "true")
 	if err := os.Remove(filepath.Join(dir, "mod/gone.go")); err != nil {
 		t.Fatal(err)
 	}

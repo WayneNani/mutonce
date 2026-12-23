@@ -21,14 +21,14 @@ func TestProgress(t *testing.T) {
 		t.Error(got)
 	}
 
-	// Lines appear even while nothing finishes, and none after finish.
+	// Lines appear even while nothing finishes.
 	defer func(d time.Duration) { progressEvery = d }(progressEvery)
 	progressEvery = time.Millisecond
 	var out strings.Builder
 	p = startProgress(&out, "tests recorded", 3)
 	time.Sleep(50 * time.Millisecond)
 	p.finish()
-	if n := out.Len(); !strings.HasPrefix(out.String(), "0 of 3 tests recorded, ") {
-		t.Errorf("%d bytes: %q", n, out.String())
+	if !strings.HasPrefix(out.String(), "0 of 3 tests recorded, ") {
+		t.Errorf("%q", out.String())
 	}
 }

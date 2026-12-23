@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"golang.org/x/sync/errgroup"
 )
 
 // Mutants change behaviour, and some of that behaviour writes files: a path
@@ -82,17 +84,18 @@ func newSandboxes(ctx context.Context, module, work string, n int) (*sandboxes, 
 	if err != nil {
 		return nil, err
 	}
-	for i := range n {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		dst := filepath.Join(work, "sandbox", "w"+strconv.Itoa(i))
-		if err := s.newBox(dst); err != nil {
-			return nil, err
-		}
-		s.free <- dst
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
-	return s, nil
+	var g errgroup.Group
+	for i := range n {
+		g.Go(func() error {
+			dst := filepath.Join(work, "sandbox", "w"+strconv.Itoa(i))
+			s.free <- dst
+			return s.newBox(dst)
+		})
+	}
+	return s, g.Wait()
 }
 
 // newBox makes a copy for one worker. Restoring an empty directory creates
@@ -216,15 +219,15 @@ func (s *sandboxes) run(pkgDir string, f func(dir string) testRun) testRun {
 // its modification time shows that entries were added or removed.
 func (s *sandboxes) restore(box string) ([]string, error) {
 	var changed []string
-	touched := map[string]bool{} // directories whose time is to be reset
+	dirty := false
 	for _, e := range s.entries {
 		p := filepath.Join(box, e.rel)
 		info, err := os.Lstat(p)
 		if err == nil && e.same(p, info) {
 			continue
 		}
+		dirty = true
 		if err == nil && info.IsDir() && e.mode.IsDir() {
-			touched[e.rel] = true
 			if info.Mode() != e.mode {
 				changed = append(changed, e.rel)
 				if err := os.Chmod(p, e.mode.Perm()); err != nil {
@@ -239,13 +242,11 @@ func (s *sandboxes) restore(box string) ([]string, error) {
 			continue
 		}
 		changed = append(changed, e.rel)
-		touched[filepath.Dir(e.rel)] = true
 		if err := os.RemoveAll(p); err != nil {
 			return changed, err
 		}
 		switch {
 		case e.mode.IsDir():
-			touched[e.rel] = true
 			err = os.Mkdir(p, e.mode.Perm())
 		case e.link != "":
 			err = os.Symlink(e.link, p)
@@ -256,11 +257,12 @@ func (s *sandboxes) restore(box string) ([]string, error) {
 			return changed, err
 		}
 	}
-	if len(touched) == 0 {
+	if !dirty {
 		return nil, nil
 	}
+	// All of the above changed the times of directories.
 	for _, e := range s.entries {
-		if e.mode.IsDir() && touched[e.rel] {
+		if e.mode.IsDir() {
 			if err := os.Chtimes(filepath.Join(box, e.rel), e.mod, e.mod); err != nil {
 				return changed, err
 			}

@@ -97,7 +97,7 @@ type Report struct {
 	Executed         int                     `json:"executed"`
 	Phases           []Phase                 `json:"phases"`
 	BaselineFailures []string                `json:"baselineFailures,omitempty"`
-	BaselineReasons  map[string]string       `json:"baselineReasons,omitempty"` // failing test -> why
+	BaselineReasons  map[string]string       `json:"baselineReasons,omitempty"` // each of BaselineFailures -> why
 	MemBudget        int64                   `json:"memBudget"`
 	Diff             string                  `json:"diff,omitempty"`
 	DiffFiles        int                     `json:"diffFiles,omitempty"`
@@ -108,7 +108,7 @@ type Report struct {
 	MCDCSkipped      []mutant.Decision       `json:"mcdcSkipped,omitempty"` // not measured, with reason
 	MCDCPackages     []MCDCSummary           `json:"mcdcPackages,omitempty"`
 	MCDCTotal        *MCDCSummary            `json:"mcdcTotal,omitempty"`
-	Baseline         *BaselineResult         `json:"baseline,omitempty"`
+	Gate             *GateResult             `json:"gate,omitempty"` // with a -baseline file
 	WorkDir          string                  `json:"workDir,omitempty"`
 }
 
@@ -611,19 +611,20 @@ func (r *runner) memLimit(g group) int64 {
 	return min(max(minMemLimit, int64(r.cfg.MemFactor*float64(g.mem))), r.budget)
 }
 
-// runLimited reserves the memory limit from the shared budget for the
-// duration of the run.
+// runLimited reserves the memory limit from the shared budget while the
+// tests run, but not while the sandbox is restored.
 func (r *runner) runLimited(b *binary, names, env []string, timeout time.Duration, limit int64) testRun {
-	if err := r.mem.Acquire(r.ctx, limit); err != nil {
-		return testRun{err: err}
-	}
-	defer r.mem.Release(limit)
-	if r.boxes == nil {
-		return runTests(r.ctx, b, b.pkg.Dir, names, env, timeout, limit)
-	}
-	return r.boxes.run(b.pkg.Dir, func(dir string) testRun {
+	run := func(dir string) testRun {
+		if err := r.mem.Acquire(r.ctx, limit); err != nil {
+			return testRun{err: err}
+		}
+		defer r.mem.Release(limit)
 		return runTests(r.ctx, b, dir, names, env, timeout, limit)
-	})
+	}
+	if r.boxes == nil {
+		return run(b.pkg.Dir)
+	}
+	return r.boxes.run(b.pkg.Dir, run)
 }
 
 // exec runs a mutant and, with Recheck, a second time: a mutant whose
@@ -844,7 +845,7 @@ func (run testRun) failure() string {
 		return fmt.Sprintf("exceeded the memory limit of %d MiB (see -mem-budget)", run.limit>>20)
 	}
 	if m := failMessage.FindSubmatch(run.output); m != nil {
-		return string(bytes.TrimSpace(append(m[1], m[2]...)))
+		return strings.TrimSpace(string(m[1]) + string(m[2])) // one of them is empty
 	}
 	return run.exit
 }

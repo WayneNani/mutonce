@@ -13,8 +13,8 @@ import (
 // With a baseline, only the new ones are annotated.
 func (rep *Report) PrintGitHub(w io.Writer) {
 	outcomes := rep.undetected()
-	if rep.Baseline != nil {
-		outcomes = rep.Baseline.New
+	if rep.Gate != nil {
+		outcomes = rep.Gate.New
 	}
 	type line struct {
 		file string
@@ -34,7 +34,7 @@ func (rep *Report) PrintGitHub(w io.Writer) {
 		case Error:
 			what = "not run"
 		}
-		messages[l] = append(messages[l], fmt.Sprintf("%s %s: %s", o.Op, what, change(o)))
+		messages[l] = append(messages[l], fmt.Sprintf("%s %s: %s", o.Op, what, change(o.Mutant)))
 	}
 	for _, l := range order {
 		fmt.Fprintf(w, "::warning file=%s,line=%d,title=%s::%s\n", githubProperty.Replace(rep.repoPath(l.file)), l.line,

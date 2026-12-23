@@ -387,8 +387,7 @@ func TestSymlinkedModule(t *testing.T) {
 
 // A test that fails without a mutant is reported with the reason.
 func TestBaselineReason(t *testing.T) {
-	dir := t.TempDir()
-	writeFiles(t, dir, map[string]string{
+	dir := writeModule(t, map[string]string{
 		"go.mod": "module reason\n\ngo 1.21\n",
 		"a.go":   "package reason\n\nfunc Positive(n int) bool { return n > 0 }\n",
 		"a_test.go": `package reason

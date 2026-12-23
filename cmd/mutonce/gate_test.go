@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -22,19 +21,10 @@ func TestBaselineGate(t *testing.T) {
 		t.Fatalf("go build: %v\n%s", err, out)
 	}
 	mod := filepath.Join(dir, "mod")
-	if err := os.Mkdir(mod, 0o755); err != nil {
-		t.Fatal(err)
-	}
 	const weak = "package m\n\nfunc Big(n int) bool { return n > 10 }\n"
-	put := func(name, data string) {
-		t.Helper()
-		if err := os.WriteFile(filepath.Join(mod, name), []byte(data), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	put("go.mod", "module m\n\ngo 1.21\n")
-	put("a.go", weak)
-	put("a_test.go", "package m\n\nimport \"testing\"\n\nfunc TestBig(t *testing.T) { Big(11) }\n")
+	write(t, filepath.Join(mod, "go.mod"), "module m\n\ngo 1.21\n")
+	write(t, filepath.Join(mod, "a.go"), weak)
+	write(t, filepath.Join(mod, "a_test.go"), "package m\n\nimport \"testing\"\n\nfunc TestBig(t *testing.T) { Big(11) }\n")
 
 	mutonce := func(wantExit int, args ...string) string {
 		t.Helper()
@@ -42,15 +32,8 @@ func TestBaselineGate(t *testing.T) {
 		cmd.Dir = mod
 		cmd.Env = append(os.Environ(), "GITHUB_WORKSPACE="+dir)
 		out, err := cmd.CombinedOutput()
-		code := 0
-		var exit *exec.ExitError
-		if errors.As(err, &exit) {
-			code = exit.ExitCode()
-		} else if err != nil {
-			t.Fatal(err)
-		}
-		if code != wantExit {
-			t.Fatalf("mutonce %v: exit code %d, want %d\n%s", args, code, wantExit, out)
+		if code := cmd.ProcessState.ExitCode(); code != wantExit {
+			t.Fatalf("mutonce %v: %v, want exit code %d\n%s", args, err, wantExit, out)
 		}
 		return string(out)
 	}
@@ -64,7 +47,7 @@ func TestBaselineGate(t *testing.T) {
 		t.Errorf("known mutants annotated:\n%s", out)
 	}
 
-	put("a.go", "package m\n\n// moved down\n"+strings.TrimPrefix(weak, "package m\n")+"\nfunc New() int { return 1 }\n")
+	write(t, filepath.Join(mod, "a.go"), "package m\n\n// moved down\n"+strings.TrimPrefix(weak, "package m\n")+"\nfunc New() int { return 1 }\n")
 	out := mutonce(3, "-baseline", "known.txt", "-github")
 	for _, want := range []string{
 		"1 undetected mutant(s) not in known.txt",

@@ -1,6 +1,7 @@
 package run
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -41,7 +42,7 @@ func TestBaseline(t *testing.T) {
 	}
 	rep.Outcomes[3].Status = Survived
 	rep.CompareBaseline(file, known)
-	if b := rep.Baseline; b.Known != 4 || len(b.New) != 0 || b.Stale != 0 {
+	if b := rep.Gate; b.Known != 4 || len(b.New) != 0 || b.Stale != 0 {
 		t.Errorf("unchanged: %+v", b)
 	}
 
@@ -52,12 +53,12 @@ func TestBaseline(t *testing.T) {
 	third.Line = 500
 	rep.Outcomes = append(rep.Outcomes, third)
 	rep.CompareBaseline(file, known)
-	b := rep.Baseline
+	b := rep.Gate
 	if b.Known != 3 || b.Stale != 1 || len(b.New) != 2 || b.New[0].Mutated != "false" || b.New[1].Line != 500 {
 		t.Errorf("changed: %+v", b)
 	}
 	var out strings.Builder
-	rep.printBaseline(&out, false)
+	rep.printGate(&out, false)
 	for _, want := range []string{"3 undetected mutant(s) known, 2 new", "1 of its entries", "a.go:500  F  SBR"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("report lacks %q:\n%s", want, out.String())
@@ -67,8 +68,8 @@ func TestBaseline(t *testing.T) {
 	// In a partial run, missing mutants say nothing about the baseline.
 	rep.Diff = "main"
 	rep.CompareBaseline(file, known)
-	if rep.Baseline.Stale != 0 {
-		t.Errorf("diff mode: %d stale entries", rep.Baseline.Stale)
+	if rep.Gate.Stale != 0 {
+		t.Errorf("diff mode: %d stale entries", rep.Gate.Stale)
 	}
 }
 
@@ -79,26 +80,20 @@ func TestReadBaseline(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		data string
-		n    int
+		want Baseline
 		ok   bool
 	}{
-		{"", 0, true},
-		{"# comment\r\n\r\na\tb\tc\td\te\r\n", 1, true},
-		{"mode: set\n", 0, false},
+		{"", nil, true},
+		{"# comment\r\n\r\na\tb\tc\td\te\r\n", Baseline{"a\tb\tc\td\te": 1}, true},
+		{"mode: set\n", nil, false},
 	} {
 		if err := os.WriteFile(file, []byte(tc.data), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		b, err := ReadBaseline(file)
-		if len(b) != tc.n || (err == nil) != tc.ok {
+		if !maps.Equal(b, tc.want) || (err == nil) != tc.ok {
 			t.Errorf("%q: %v, %v", tc.data, b, err)
 		}
-	}
-	if err := os.WriteFile(file, []byte("a\tb\tc\td\te\r\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if b, _ := ReadBaseline(file); b["a\tb\tc\td\te"] != 1 {
-		t.Errorf("line ending kept: %v", b)
 	}
 }
 

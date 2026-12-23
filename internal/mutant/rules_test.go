@@ -19,21 +19,18 @@ func TestRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	list := func(ops string) (all []Mutant) {
+	generate := func(ops string) *Result {
 		t.Helper()
 		res, err := generateSource(t, ops, string(src))
 		if err != nil {
 			t.Fatal(err)
 		}
-		return append(res.Mutants, res.Excluded...)
+		return res
 	}
-	byOp := map[Op][]string{}
+	byOp := map[Op]int{}
 	var out strings.Builder
 	fn := ""
-	res, err := generateSource(t, "all", string(src))
-	if err != nil {
-		t.Fatal(err)
-	}
+	res := generate("all")
 	for _, m := range res.Mutants {
 		if m.Func != fn {
 			fn = m.Func
@@ -44,7 +41,7 @@ func TestRules(t *testing.T) {
 			line += " [" + m.Category + "]"
 		}
 		fmt.Fprintln(&out, line)
-		byOp[m.Op] = append(byOp[m.Op], line)
+		byOp[m.Op]++
 	}
 	for _, m := range res.Excluded {
 		t.Errorf("does not compile: %+v", m)
@@ -79,7 +76,7 @@ func TestRules(t *testing.T) {
 	// bodies with a single statement (Single and _) are left to RET when both
 	// are on.
 	for _, op := range AllOps {
-		ms := list(string(op))
+		ms := generate(string(op)).Mutants
 		extra := 0
 		for _, m := range ms {
 			if m.Op != op {
@@ -89,11 +86,11 @@ func TestRules(t *testing.T) {
 				extra++
 			}
 		}
-		if len(ms) != len(byOp[op])+extra || op == SBR && extra != 2 {
-			t.Errorf("-ops %s: %d mutants (%d single statements), want %d", op, len(ms), extra, len(byOp[op]))
+		if len(ms) != byOp[op]+extra || op == SBR && extra != 2 {
+			t.Errorf("-ops %s: %d mutants (%d single statements), want %d", op, len(ms), extra, byOp[op])
 		}
 	}
-	if ms := list("none"); len(ms) != 0 {
+	if ms := generate("none").Mutants; len(ms) != 0 {
 		t.Errorf("-ops none: %d mutants", len(ms))
 	}
 }

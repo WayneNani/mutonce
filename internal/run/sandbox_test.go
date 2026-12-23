@@ -2,6 +2,7 @@ package run
 
 import (
 	"context"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -58,6 +59,7 @@ func TestSandboxRestore(t *testing.T) {
 		"pkg/testdata/d/c.go": "c",
 		"other/x.txt":         "x",
 	})
+	before := snapshot(t, mod)
 	s, err := newSandboxes(context.Background(), mod, t.TempDir(), 1)
 	if err != nil {
 		t.Fatal(err)
@@ -106,19 +108,13 @@ func TestSandboxRestore(t *testing.T) {
 			t.Errorf("%s: side effects %v, want %v", tc.name, got, tc.effects)
 		}
 		s.run(pkg, func(dir string) testRun {
-			got := snapshot(t, filepath.Dir(dir))
-			if len(got) != len(want) {
-				t.Errorf("%s: %d entries left, want %d: %v", tc.name, len(got), len(want), got)
-			}
-			for p, v := range want {
-				if got[p] != v {
-					t.Errorf("%s: %s is %q, want %q", tc.name, p, got[p], v)
-				}
+			if got := snapshot(t, filepath.Dir(dir)); !maps.Equal(got, want) {
+				t.Errorf("%s: copy is\n%v, want\n%v", tc.name, got, want)
 			}
 			return testRun{}
 		})
 	}
-	if got := snapshot(t, mod); len(got) != len(want) {
+	if got := snapshot(t, mod); !maps.Equal(got, before) {
 		t.Errorf("the module itself changed: %v", got)
 	}
 }
@@ -138,8 +134,7 @@ func runModule(t *testing.T, dir string) *Report {
 
 // A mutant that deletes a fixture must not fail the tests of later mutants.
 func TestDeletedFixture(t *testing.T) {
-	dir := t.TempDir()
-	writeFiles(t, dir, map[string]string{
+	dir := writeModule(t, map[string]string{
 		"go.mod":              "module fixture\n\ngo 1.21\n",
 		"testdata/golden.txt": "golden",
 		"a.go": `package fixture

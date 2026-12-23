@@ -5,10 +5,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/token"
-	"strings"
 )
-
-const ignoreDirective = "//mutonce:ignore"
 
 // Ignored is a mutant left out by a //mutonce:ignore comment.
 type Ignored struct {
@@ -31,13 +28,12 @@ func ignores(fset *token.FileSet, file *ast.File, src []byte) (map[int]string, e
 	lines := map[int]string{}
 	for _, g := range file.Comments {
 		for _, c := range g.List {
-			rest, ok := strings.CutPrefix(c.Text, ignoreDirective)
-			if !ok || rest != "" && !strings.ContainsAny(rest[:1], " \t") {
+			d, ok := ast.ParseDirective(c.Pos(), c.Text)
+			if !ok || d.Tool != "mutonce" || d.Name != "ignore" {
 				continue
 			}
-			reason := strings.TrimSpace(rest)
-			if reason == "" {
-				return nil, fmt.Errorf("%s: %s needs a reason", fset.Position(c.Pos()), ignoreDirective)
+			if d.Args == "" {
+				return nil, fmt.Errorf("%s: //mutonce:ignore needs a reason", fset.Position(c.Pos()))
 			}
 			from := line(g.End()) + 1
 			to := from
@@ -50,7 +46,7 @@ func ignores(fset *token.FileSet, file *ast.File, src []byte) (map[int]string, e
 				to = from
 			}
 			for l := from; l <= to; l++ {
-				lines[l] = reason
+				lines[l] = d.Args
 			}
 		}
 	}
