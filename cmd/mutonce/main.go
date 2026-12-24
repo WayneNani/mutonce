@@ -32,6 +32,7 @@ func main() {
 	memFactor := flag.Float64("mem-factor", 4, "memory limit = factor × peak memory of the tests without mutation (at least 512 MiB)")
 	memBudget := flag.String("mem-budget", "", "memory for all test processes together, e.g. 8G (default: half the available RAM)")
 	limit := flag.Int("limit", 0, "run only an even sample of N covered mutants")
+	shard := flag.String("shard", "", "run only this part of the mutants, e.g. 1/4: the parts 1/4 to 4/4 together are all")
 	diff := flag.String("diff", "", "only mutate lines changed since this git ref, e.g. main or HEAD~1")
 	tests := flag.String("tests", "", "packages whose tests run, comma-separated, e.g. ./... (default: the mutated packages)")
 	jsonOut := flag.String("json", "", "also write the result as JSON to this file")
@@ -63,6 +64,10 @@ func main() {
 	if len(opSet) == 0 && !*mcdc {
 		fail(fmt.Errorf("-ops none leaves nothing to do without -mcdc"))
 	}
+	part, parts, err := parseShard(*shard)
+	if err != nil {
+		fail(err)
+	}
 	budget, err := parseSize(*memBudget)
 	if err != nil {
 		fail(err)
@@ -85,6 +90,8 @@ func main() {
 		MemFactor:     *memFactor,
 		MemBudget:     budget,
 		Limit:         *limit,
+		Shard:         part,
+		Shards:        parts,
 		Diff:          *diff,
 		TestPatterns:  splitList(*tests),
 		Recheck:       *recheck,
@@ -137,6 +144,20 @@ func splitList(s string) []string {
 		}
 	}
 	return out
+}
+
+// parseShard parses "1/4", part 1 of 4; "" means everything.
+func parseShard(s string) (part, parts int, err error) {
+	if s == "" {
+		return 0, 0, nil
+	}
+	a, b, _ := strings.Cut(s, "/")
+	part, errPart := strconv.Atoi(a)
+	parts, errParts := strconv.Atoi(b)
+	if errPart != nil || errParts != nil || part < 1 || part > parts {
+		return 0, 0, fmt.Errorf("invalid -shard %q (e.g. 1/4)", s)
+	}
+	return part, parts, nil
 }
 
 // parseSize parses sizes like 512M or 8G; "" means automatic.

@@ -83,6 +83,7 @@ Bypassable checks (14 in 5 function(s))
 | `-j N` | parallel test processes (default: number of CPUs) |
 | `-timeout-factor F` | timeout = F × runtime of the tests without mutation + 2 s (default 5) |
 | `-mem-factor F`, `-mem-budget 8G` | memory limit per process and for all processes together (see below) |
+| `-shard 1/4` | run only this part of the mutants; the parts 1/4 to 4/4 together are all of them, to spread a run over CI jobs |
 | `-limit N` | run an even sample of N covered mutants |
 | `-sandbox=false` | run tests in the module itself instead of sandbox copies (not recommended) |
 | `-mode naive` | build one binary per mutant, for comparison |

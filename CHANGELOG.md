@@ -20,6 +20,8 @@
 
 - A mutant that times out reports its peak memory against the limit, which
   tells a hang from a runaway that was still growing.
+- `-shard 1/4` runs one of several equal parts of the mutants, so that a run
+  can be spread over parallel CI jobs. The JSON report names the part.
 
 ## v0.3.0 (2026-12-20)
 

@@ -45,6 +45,7 @@ type Config struct {
 	MemBudget     int64    // bytes shared by all test processes; 0 = half the available RAM
 	Limit         int      // execute only an even sample of this many covered mutants
 	Diff          string   // only mutate lines changed since this git ref
+	Shard, Shards int      // run only every Shards-th mutant, starting with number Shard (from 1); Shards 0: all
 	TestPatterns  []string // packages whose tests run; default: the mutated ones
 	Recheck       bool     // run every mutant twice and flag changing verdicts
 	NoSandbox     bool     // run tests in the module itself instead of copies
@@ -97,6 +98,7 @@ type Report struct {
 	Phases           []Phase                 `json:"phases"`
 	BaselineFailures []string                `json:"baselineFailures,omitempty"`
 	MemBudget        int64                   `json:"memBudget"`
+	Shard            string                  `json:"shard,omitempty"` // "1/4": the first of four parts
 	Diff             string                  `json:"diff,omitempty"`
 	DiffFiles        int                     `json:"diffFiles,omitempty"`
 	DiffLines        int                     `json:"diffLines,omitempty"`
@@ -203,6 +205,10 @@ func Run(cfg Config) (result *Report, err error) {
 	rep.Excluded, rep.Rounds, rep.Unselected = res.Excluded, res.Rounds, res.Unselected
 	rep.MCDCSkipped = res.SkippedDecisions
 	logf("%d mutants in the schema, %d dropped", len(res.Mutants), len(res.Excluded))
+	if cfg.Shards > 1 {
+		rep.Shard = fmt.Sprintf("%d/%d", cfg.Shard, cfg.Shards)
+		res.Mutants = shard(res.Mutants, cfg.Shard, cfg.Shards)
+	}
 	if cfg.MCDC {
 		logf("%d decisions instrumented for MC/DC, %d not measured", len(res.Decisions), len(res.SkippedDecisions))
 		defer rep.summarizeMCDC()
@@ -319,6 +325,16 @@ func Run(cfg Config) (result *Report, err error) {
 	sort.Slice(rep.Outcomes, func(i, j int) bool { return rep.Outcomes[i].ID < rep.Outcomes[j].ID })
 	rep.Phases = append(rep.Phases, Phase{"Total", time.Since(start)})
 	return rep, nil
+}
+
+// shard returns part i of n (from 1). Neighbouring mutants, which take about
+// the same time, go to different parts.
+func shard(all []mutant.Mutant, i, n int) []mutant.Mutant {
+	var part []mutant.Mutant
+	for j := i - 1; j < len(all); j += n {
+		part = append(part, all[j])
+	}
+	return part
 }
 
 func (r *runner) writeOverlay() (string, error) {

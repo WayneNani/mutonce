@@ -99,6 +99,35 @@ func TestExample(t *testing.T) {
 	}
 }
 
+// The parts of a sharded run together are the whole run, each mutant once.
+func TestShards(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs the example module")
+	}
+	ops, err := mutant.ParseOps("ERR,LCR")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := func(part, parts int) []int {
+		rep, err := Run(Config{Dir: "../../example", Patterns: []string{"./..."}, Ops: ops, Workers: 4, TimeoutFactor: 5, MemFactor: 4, Shard: part, Shards: parts})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []int
+		for _, o := range rep.Outcomes {
+			ids = append(ids, o.ID)
+		}
+		return ids
+	}
+	all, one, two := ids(0, 0), ids(1, 2), ids(2, 2)
+	if len(all) < 4 || len(one)-len(two) > 1 || len(one) < len(two) {
+		t.Errorf("%d mutants in parts of %d and %d", len(all), len(one), len(two))
+	}
+	if got := slices.Sorted(slices.Values(append(one, two...))); !slices.Equal(got, all) {
+		t.Errorf("the parts have the mutants %v, want %v", got, all)
+	}
+}
+
 // The diff mode only mutates code on changed lines.
 func TestDiff(t *testing.T) {
 	if testing.Short() {
