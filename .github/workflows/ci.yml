@@ -35,7 +35,7 @@ jobs:
           go-version: stable
       - name: gofmt
         run: test -z "$(gofmt -l . | tee /dev/stderr)"
-      - uses: golangci/golangci-lint-action@v10
+      - uses: golangci/golangci-lint-action@v9
         with:
           version: v2.16
       - name: Cross-compile
