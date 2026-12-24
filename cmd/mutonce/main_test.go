@@ -9,6 +9,19 @@ import (
 	"github.com/WayneNani/mutonce/internal/run"
 )
 
+func TestParseShard(t *testing.T) {
+	for s, want := range map[string][2]int{"": {}, "1/1": {1, 1}, "1/4": {1, 4}, "4/4": {4, 4}} {
+		if part, parts, err := parseShard(s); err != nil || [2]int{part, parts} != want {
+			t.Errorf("%q: %d of %d, %v", s, part, parts, err)
+		}
+	}
+	for _, s := range []string{"0/4", "5/4", "-1/4", "1", "1/", "/4", "1/4/4", "a/b"} {
+		if _, _, err := parseShard(s); err == nil {
+			t.Errorf("%q accepted", s)
+		}
+	}
+}
+
 func TestMCDCGate(t *testing.T) {
 	rep := &run.Report{
 		MCDCTotal: &run.MCDCSummary{Percent: 97.5},

@@ -41,6 +41,9 @@ func (rep *Report) Print(w io.Writer, verbose bool) {
 			}
 		}
 	}
+	if rep.Shard != "" {
+		fmt.Fprintf(w, "Shard:     %s\n", rep.Shard)
+	}
 	if len(rep.Outcomes) == 0 && rep.MCDCTotal == nil {
 		fmt.Fprintln(w, "\nNo mutants to check.")
 		return

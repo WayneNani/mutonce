@@ -41,6 +41,7 @@ func TestBaselineGate(t *testing.T) {
 	mutonce(1, "-baseline", "known.txt") // does not exist yet
 	mutonce(1, "-update-baseline")
 	mutonce(1, "-update-baseline", "-baseline", "known.txt", "-limit", "1")
+	mutonce(1, "-update-baseline", "-baseline", "known.txt", "-shard", "1/2")
 	mutonce(1, "-ops", "none", "-mcdc", "-baseline", "known.txt")
 	mutonce(0, "-update-baseline", "-baseline", "known.txt")
 	if out := mutonce(0, "-baseline", "known.txt", "-github"); strings.Contains(out, "::warning") {

@@ -87,6 +87,7 @@ Bypassable checks (14 in 5 function(s))
 | `-j N` | parallel test processes (default: number of CPUs) |
 | `-timeout-factor F` | timeout = F × runtime of the tests without mutation + 2 s (default 5) |
 | `-mem-factor F`, `-mem-budget 8G` | memory limit per process and for all processes together (see below) |
+| `-shard 1/4` | run only this part of the mutants; the parts 1/4 to 4/4 together are all of them, to spread a run over CI jobs |
 | `-limit N` | run an even sample of N covered mutants |
 | `-sandbox=false` | run tests in the module itself instead of sandbox copies (not recommended) |
 | `-mode naive` | build one binary per mutant, for comparison |
@@ -117,7 +118,9 @@ holds file, function, operator and code of each mutant but no line numbers, so
 moving code does not matter; of identical mutants in a function, the number
 counts. Update a list with the same packages and `-ops` every time; entries of
 packages left out are dropped. An empty file is a valid start for `-diff`.
-`-recheck` keeps flaky mutants from failing the gate.
+`-recheck` keeps flaky mutants from failing the gate. With `-diff` or `-shard`,
+which see only some of the mutants, a new one that is identical to a known one
+of the same function goes unnoticed.
 
 With `-github`, every line with such mutants gets a warning in the pull
 request. GitHub shows at most ten per step; the report lists them all.

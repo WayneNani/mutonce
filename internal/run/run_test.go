@@ -99,6 +99,35 @@ func TestExample(t *testing.T) {
 	}
 }
 
+// The parts of a sharded run together are the whole run, each mutant once.
+func TestShards(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds and runs the example module")
+	}
+	ops, err := mutant.ParseOps("ERR,LCR")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := func(part, parts int) []int {
+		rep, err := Run(Config{Dir: "../../example", Patterns: []string{"./..."}, Ops: ops, Workers: 4, TimeoutFactor: 5, MemFactor: 4, Shard: part, Shards: parts})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []int
+		for _, o := range rep.Outcomes {
+			ids = append(ids, o.ID)
+		}
+		return ids
+	}
+	all, one, two := ids(0, 0), ids(1, 2), ids(2, 2)
+	if len(all) < 4 || len(one)-len(two) > 1 || len(one) < len(two) {
+		t.Errorf("%d mutants in parts of %d and %d", len(all), len(one), len(two))
+	}
+	if got := slices.Sorted(slices.Values(append(one, two...))); !slices.Equal(got, all) {
+		t.Errorf("the parts have the mutants %v, want %v", got, all)
+	}
+}
+
 // The diff mode only mutates code on changed lines.
 func TestDiff(t *testing.T) {
 	if testing.Short() {
@@ -348,6 +377,76 @@ func TestBuildError(t *testing.T) {
 	rep, err := Run(Config{Dir: dir, Patterns: []string{"./..."}, Ops: ops, Workers: 1})
 	if rep != nil || err == nil || !strings.Contains(err.Error(), "a_test.go") {
 		t.Errorf("report %v, error %v; want only the compiler's message", rep, err)
+	}
+}
+
+// TestTemporaryFiles: what stopped, crashed and careless tests leave in their
+// temporary directory is gone when the next one starts, read-only directories
+// included.
+func TestTemporaryFiles(t *testing.T) {
+	dir, tmp := t.TempDir(), t.TempDir()
+	for name, src := range map[string]string{
+		"go.mod": "module leaves\n\ngo 1.21\n",
+		"a.go":   "package leaves\n\nfunc Positive(n int) bool { return n > 0 }\n",
+		"a_test.go": `package leaves
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestPositive(t *testing.T) {
+	dir, err := os.MkdirTemp("", "left")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "file"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	if all, _ := filepath.Glob(filepath.Join(os.TempDir(), "..", "*", "left*")); len(all) != 1 {
+		_ = os.WriteFile(os.Getenv("LEAVES_SEEN"), nil, 0o600)
+	}
+	if !Positive(1) || Positive(0) {
+		os.Exit(2)
+	}
+}
+`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"TMPDIR", "TMP", "TEMP"} {
+		t.Setenv(name, tmp)
+	}
+	seen := filepath.Join(t.TempDir(), "seen")
+	t.Setenv("LEAVES_SEEN", seen)
+	ops, err := mutant.ParseOps("all")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rep, err := Run(Config{Dir: dir, Patterns: []string{"./..."}, Ops: ops, Workers: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Covered == 0 {
+		t.Error("no mutant ran")
+	}
+	if _, err := os.Stat(seen); err == nil {
+		t.Error("a test process saw the files of an earlier one")
+	}
+	left, err := os.ReadDir(tmp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range left {
+		if !strings.HasPrefix(e.Name(), "go-build") { // the go command's own
+			t.Errorf("left behind: %s", e.Name())
+		}
 	}
 }
 

@@ -208,7 +208,7 @@ func (s *sandboxes) run(pkgDir string, f func(dir string) testRun) testRun {
 		if err2 := s.newBox(fresh); err2 != nil {
 			return testRun{err: fmt.Errorf("restoring the sandbox: %w", err)}
 		}
-		_ = os.RemoveAll(box)
+		removeAll(box)
 		box = fresh
 	}
 	return run

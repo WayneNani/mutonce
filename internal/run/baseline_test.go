@@ -66,10 +66,13 @@ func TestBaseline(t *testing.T) {
 	}
 
 	// In a partial run, missing mutants say nothing about the baseline.
-	rep.Diff = "main"
-	rep.CompareBaseline(file, known)
-	if rep.Gate.Stale != 0 {
-		t.Errorf("diff mode: %d stale entries", rep.Gate.Stale)
+	diff, part := *rep, *rep
+	diff.Diff, part.Shard = "main", "1/2"
+	for _, rep := range []*Report{&diff, &part} {
+		rep.CompareBaseline(file, known)
+		if rep.Gate.Stale != 0 {
+			t.Errorf("diff %q, shard %q: %d stale entries", rep.Diff, rep.Shard, rep.Gate.Stale)
+		}
 	}
 }
 

@@ -85,7 +85,7 @@ func (rep *Report) CompareBaseline(file string, known Baseline) {
 		left[k]--
 		res.Known++
 	}
-	if rep.Diff == "" && rep.Executed == rep.Covered { // else most mutants did not run
+	if rep.Diff == "" && rep.Shard == "" && rep.Executed == rep.Covered { // else most mutants did not run
 		for _, n := range left {
 			res.Stale += n
 		}

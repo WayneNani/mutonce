@@ -25,6 +25,10 @@
   subdirectory, with `diff.relative`.
 - Linux: under a hard memory limit of its own (`ulimit -d`), mutonce could not
   start test processes with a higher one.
+- Test processes that were stopped or crashed left their temporary files
+  behind, gigabytes over a long run. Every process now has a temporary
+  directory of its own (`TMPDIR`; `TMP` and `TEMP` on Windows), which is
+  removed after it.
 
 ### Added
 
@@ -39,6 +43,8 @@
 - `len(a) + len(b) == 0` → `<= 0` is recognised as equivalent.
 - A mutant that times out reports its peak memory against the limit, which
   tells a hang from a runaway that was still growing.
+- `-shard 1/4` runs one of several equal parts of the mutants, so that a run
+  can be spread over parallel CI jobs. The JSON report names the part.
 
 ## v0.3.0 (2026-12-20)
 
