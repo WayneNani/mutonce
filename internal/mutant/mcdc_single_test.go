@@ -109,24 +109,30 @@ func Recovered() (ok bool) {
 }
 `
 
+// writeFiles creates files below dir, with their directories.
+func writeFiles(t *testing.T, dir string, files map[string]string) {
+	t.Helper()
+	for name, data := range files {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func writeSingleModule(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	for name, src := range map[string]string{
+	writeFiles(t, dir, map[string]string{
 		"go.mod":    "module example.com/m\n\ngo 1.24\n",
 		"m.go":      singleSrc,
 		"a/a.go":    singleA,
 		"c/c.go":    singleC,
 		"m_test.go": "package m\n",
-	} {
-		path := filepath.Join(dir, name)
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
+	})
 	return dir
 }
 

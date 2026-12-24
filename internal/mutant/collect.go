@@ -581,6 +581,9 @@ func (g *fileGen) nonNegative(e ast.Expr) bool {
 	if call, ok := ast.Unparen(e).(*ast.CallExpr); ok && (g.isBuiltin(call.Fun, "len") || g.isBuiltin(call.Fun, "cap")) {
 		return true
 	}
+	if be, ok := ast.Unparen(e).(*ast.BinaryExpr); ok && be.Op == token.ADD && g.nonNegative(be.X) && g.nonNegative(be.Y) {
+		return true // len(a) + len(b) cannot overflow
+	}
 	t := g.info.TypeOf(e)
 	if t == nil {
 		return false

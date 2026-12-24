@@ -1,0 +1,133 @@
+package m
+
+import (
+	"errors"
+	"fmt"
+	"log"
+	str "strings"
+	. "time"
+)
+
+const Limit = 5
+
+type Name string
+
+type T struct{ next *T }
+
+var pkgLevel = len(str.Repeat("a", 3)) > 2
+
+// Arid code is left alone, but log.Fatal changes the control flow.
+func Arid(n int) {
+	fmt.Println(n + 1)
+	log.Printf("%d", n*2)
+	defer log.Println(n)
+	go fmt.Print(n)
+	Sleep(Duration(n) * Second)
+	_ = make([]int, n+1, n+2)
+	log.Fatal(n - 1)
+}
+
+func Guards(xs []int, p *T) (n int) {
+	for i, x := range xs {
+		if x > 1 {
+			continue
+		}
+		if x > 2 {
+			panic("x")
+		}
+		if x > 3 {
+			n++
+		}
+		if x > 4 {
+			break
+		} else {
+			n--
+		}
+		if i > 5 && x > 6 {
+			n = max(x, n)
+			return n
+		}
+	}
+	if p == nil {
+		return
+	}
+	return n
+}
+
+func Errors(err error) (int, error) {
+	if err != nil {
+		return 1, err
+	}
+	if nil == err {
+		return 2, nil
+	}
+	return Both()
+}
+
+func Both() (int, error) { return 3, errors.New("both") }
+
+func Zeros() (int, string, bool, *T, error) { return 0, "", false, nil, nil }
+
+func NonZeros() (int, bool) { return 0, true }
+
+func NoError() (error, int) { return errors.New("first"), 1 }
+
+func Calls(n int) (int, int) { return n, n }
+
+func Forward(n int) (int, int) { return Calls(n) }
+
+func Single() { Zeros() }
+
+func Empty() {}
+
+func _() { Zeros() }
+
+func Returns(n int) {
+	n++
+	return
+}
+
+func Lengths(s, t []int, u uint, name string) bool {
+	return len(s)+len(t) == 0 || cap(s) > 0 || 0 != u || name != "" || len(s)-len(t) == 0 || len(s) == 1
+}
+
+func Exclusive(n, k int) (bool, bool, bool) {
+	return n == 1 || n == 2, n == 1 || k == 2, n == 1 || n == k
+}
+
+func Constants(n int, d Duration) (bool, bool, bool) { return n < Limit, n == Limit, d != Second }
+
+func Arithmetic(a, b int, f float64, s string, n Name, d Duration) (int, float64, string, Name, Duration) {
+	return a - b*a/b%3, -f + 2.5, s + "x", n + "y", d - 3
+}
+
+func Shifts(a uint) uint { return a<<1 | a&3 }
+
+func Literal(xs []int) func(int) error {
+	return func(n int) error {
+		if n > len(xs) {
+			return fmt.Errorf("%d", n)
+		}
+		n++
+		return nil
+	}
+}
+
+func (t *T) Method() *T { return t.next }
+
+func (T) Value() int { return 1 }
+
+func Select(c, d chan int) int {
+	select {
+	case v := <-c:
+		return v
+	default:
+	}
+	select {
+	case v := <-c:
+		return v
+	case d <- 1:
+	}
+	c <- 2
+	return 0
+}

@@ -74,7 +74,10 @@ func ChangedLines(dir, ref string) (Changes, error) {
 		return nil, err
 	}
 	root = strings.TrimSpace(root)
-	diff, err := git(dir, "-c", "core.quotePath=false", "diff", "--unified=0", "--no-color", "--no-ext-diff", ref, "--", ".")
+	// Prefixes and relative paths may be configured otherwise, and an added
+	// line must not look like a header: "++ b/x.go" would become "+++ b/x.go".
+	diff, err := git(dir, "-c", "core.quotePath=false", "diff", "--unified=0", "--no-color", "--no-ext-diff", "--no-relative",
+		"--src-prefix=a/", "--dst-prefix=b/", "--output-indicator-new= ", ref, "--", ".")
 	if err != nil {
 		return nil, err
 	}
@@ -87,8 +90,10 @@ func ChangedLines(dir, ref string) (Changes, error) {
 		switch {
 		case strings.HasPrefix(line, "+++ "):
 			file = ""
-			if p, ok := strings.CutPrefix(line, "+++ b/"); ok && isSource(p) {
-				file = canonical(filepath.Join(root, p))
+			if p, ok := strings.CutPrefix(line, "+++ b/"); ok {
+				if p = strings.TrimSuffix(p, "\t"); isSource(p) { // git ends names with spaces in a tab
+					file = canonical(filepath.Join(root, p))
+				}
 			}
 		case strings.HasPrefix(line, "@@") && file != "":
 			m := hunk.FindStringSubmatch(line)
@@ -108,11 +113,11 @@ func ChangedLines(dir, ref string) (Changes, error) {
 			changes[file] = append(changes[file], [2]int{start, start + count - 1})
 		}
 	}
-	untracked, err := git(dir, "ls-files", "--others", "--exclude-standard", "--full-name", "--", ".")
+	untracked, err := git(dir, "ls-files", "-z", "--others", "--exclude-standard", "--full-name", "--", ".")
 	if err != nil {
 		return nil, err
 	}
-	for _, p := range strings.Split(untracked, "\n") {
+	for _, p := range strings.Split(untracked, "\x00") {
 		if isSource(p) {
 			changes[canonical(filepath.Join(root, p))] = [][2]int{{1, math.MaxInt}}
 		}

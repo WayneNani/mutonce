@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -49,5 +51,15 @@ func TestMCDCGate(t *testing.T) {
 	}
 	if strings.Count(func() string { var b strings.Builder; mcdcGate(&b, rep, 100, true); return b.String() }(), "\n") != 2 {
 		t.Errorf("every package below the minimum must be named")
+	}
+}
+
+func write(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o755); err != nil {
+		t.Fatal(err)
 	}
 }

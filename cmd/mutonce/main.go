@@ -35,10 +35,13 @@ func main() {
 	shard := flag.String("shard", "", "run only this part of the mutants, e.g. 1/4: the parts 1/4 to 4/4 together are all")
 	diff := flag.String("diff", "", "only mutate lines changed since this git ref, e.g. main or HEAD~1")
 	tests := flag.String("tests", "", "packages whose tests run, comma-separated, e.g. ./... (default: the mutated packages)")
+	baseline := flag.String("baseline", "", "exit with code 3 if a mutant is undetected that is not in this file")
+	update := flag.Bool("update-baseline", false, "write the undetected mutants to the -baseline file instead of comparing with it")
+	github := flag.Bool("github", false, "also print undetected mutants, with -baseline only new ones, as GitHub Actions annotations")
 	jsonOut := flag.String("json", "", "also write the result as JSON to this file")
 	keep := flag.Bool("keep", false, "keep the work directory with overlay and binaries")
 	sandbox := flag.Bool("sandbox", true, "run tests in copies of the module so mutants leave no files in the project")
-	verbose := flag.Bool("v", false, "show progress, plus uncovered mutants and timeouts")
+	verbose := flag.Bool("v", false, "show the steps, plus uncovered mutants and timeouts")
 	flag.Usage = func() {
 		fmt.Fprintf(os.Stderr, "usage: mutonce [flags] [packages]   (default: ./...)\n\n")
 		flag.PrintDefaults()
@@ -63,6 +66,22 @@ func main() {
 	}
 	if len(opSet) == 0 && !*mcdc {
 		fail(fmt.Errorf("-ops none leaves nothing to do without -mcdc"))
+	}
+	if *update && *baseline == "" {
+		fail(fmt.Errorf("-update-baseline needs -baseline"))
+	}
+	if *update && (*diff != "" || *limit > 0 || *shard != "") {
+		fail(fmt.Errorf("-update-baseline needs all mutants, so it does not work with -diff, -limit or -shard"))
+	}
+	if *baseline != "" && len(opSet) == 0 {
+		fail(fmt.Errorf("-baseline has nothing to compare with -ops none"))
+	}
+	var known run.Baseline
+	if *baseline != "" && !*update {
+		// Before the run, so that a wrong path does not cost one.
+		if known, err = run.ReadBaseline(*baseline); err != nil {
+			fail(fmt.Errorf("reading the baseline (-update-baseline creates one): %w", err))
+		}
 	}
 	part, parts, err := parseShard(*shard)
 	if err != nil {
@@ -103,18 +122,37 @@ func main() {
 	if *verbose {
 		cfg.Log = os.Stderr
 	}
+	if info, err := os.Stderr.Stat(); *verbose || err == nil && info.Mode()&os.ModeCharDevice != 0 {
+		cfg.Progress = os.Stderr
+	}
 
 	rep, err := run.Run(cfg)
 	if err != nil {
 		fail(err)
 	}
+	if known != nil {
+		rep.CompareBaseline(*baseline, known)
+	}
 	rep.Print(os.Stdout, *verbose)
+	if *github {
+		rep.PrintGitHub(os.Stdout)
+	}
 	if *jsonOut != "" {
 		if err := rep.WriteJSON(*jsonOut); err != nil {
 			fail(err)
 		}
 	}
-	if *mcdcMin > 0 && !mcdcGate(os.Stderr, rep, *mcdcMin, *perPkg) {
+	if *update {
+		if err := rep.WriteBaseline(*baseline); err != nil {
+			fail(err)
+		}
+	}
+	ok := *mcdcMin == 0 || mcdcGate(os.Stderr, rep, *mcdcMin, *perPkg)
+	if b := rep.Gate; b != nil && len(b.New) > 0 {
+		fmt.Fprintf(os.Stderr, "mutonce: %d undetected mutant(s) not in %s\n", len(b.New), b.File)
+		ok = false
+	}
+	if !ok {
 		os.Exit(3)
 	}
 }

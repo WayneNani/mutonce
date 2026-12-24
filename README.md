@@ -40,6 +40,7 @@ example `GOTOOLCHAIN=go1.27.3 go install …`.
 cd your/module
 mutonce                       # mutate ./... and run the tests
 mutonce -diff main            # only code changed since main (for pull requests)
+mutonce -diff main -baseline mutants.txt -github   # CI gate: exit code 3 on new undetected mutants
 mutonce -tests ./... ./internal/server   # mutate one package, use all tests
 mutonce -json report.json -v  # full details
 mutonce -mcdc                 # mutation testing plus MC/DC coverage
@@ -53,7 +54,7 @@ A shortened report for the [example module](example) in this repository:
 ```text
 Mutants:   162 in the schema, 5 dropped by the type check (2 round(s))
 Tests:     19 in 3 test binaries
-Side effects: test runs created 1 file(s), removed again in the sandbox: tricky/.tmp
+Side effects: test runs created, changed or deleted 1 file(s), undone in the sandbox: tricky/.tmp
 
   Operator  Total  Killed  Timeout  Memory  Survived  Uncovered  Score (covered)
        ROR     62      38        1       1        19          3           67.8 %
@@ -79,6 +80,9 @@ Bypassable checks (14 in 5 function(s))
 | `-mcdc` | also measure MC/DC coverage of the mutated packages (see [MC/DC coverage](#mcdc-coverage)) |
 | `-mcdc-min P` | exit with code 3 if MC/DC is below P percent; implies `-mcdc` |
 | `-mcdc-per-package` | apply `-mcdc-min` to every package instead of the total |
+| `-baseline file` | exit with code 3 if a mutant is undetected that is not in this file (see [Mutation gate](#mutation-gate)) |
+| `-update-baseline` | write the undetected mutants to the `-baseline` file |
+| `-github` | also print undetected mutants, with `-baseline` only new ones, as GitHub Actions annotations |
 | `-recheck` | run every mutant twice; changing verdicts are reported as flaky and excluded from the score |
 | `-j N` | parallel test processes (default: number of CPUs) |
 | `-timeout-factor F` | timeout = F × runtime of the tests without mutation + 2 s (default 5) |
@@ -89,6 +93,59 @@ Bypassable checks (14 in 5 function(s))
 | `-mode naive` | build one binary per mutant, for comparison |
 | `-json file`, `-v`, `-keep` | JSON output, all details, keep the work directory |
 | `-reorder` | run the last killing test of a function first (experimental; no measurable gain so far) |
+
+Steps that take longer than ten seconds report their progress on a terminal
+and with `-v`.
+
+Exit codes: 0 when the run completed, 1 on errors, 3 when a gate fails: MC/DC
+is below `-mcdc-min`, or a mutant is not in the `-baseline`. Without
+`-baseline`, surviving mutants do not change the exit code.
+
+### Mutation gate
+
+A minimum score punishes old code for new gaps and hides new gaps behind old
+tests. The gate therefore compares with a list of known undetected mutants
+that is checked in:
+
+```bash
+mutonce -baseline mutants.txt -update-baseline   # once, and to accept changes
+mutonce -diff origin/main -baseline mutants.txt -github   # in pull requests
+```
+
+A mutant is undetected if it survives, if no passing test reaches it, or if it
+could not be run: otherwise deleting a test would satisfy the gate. The list
+holds file, function, operator and code of each mutant but no line numbers, so
+moving code does not matter; of identical mutants in a function, the number
+counts. Update a list with the same packages and `-ops` every time; entries of
+packages left out are dropped. An empty file is a valid start for `-diff`.
+`-recheck` keeps flaky mutants from failing the gate. With `-diff` or `-shard`,
+which see only some of the mutants, a new one that is identical to a known one
+of the same function goes unnoticed.
+
+With `-github`, every line with such mutants gets a warning in the pull
+request. GitHub shows at most ten per step; the report lists them all.
+
+### Ignoring mutants
+
+An equivalent mutant, or one not worth a test, can be left out with a comment
+that gives the reason:
+
+```go
+if n > limit { //mutonce:ignore n == limit gives the same result
+
+//mutonce:ignore only a fallback for old kernels
+if err != nil {
+
+// Reset is for debugging.
+//
+//mutonce:ignore debugging aid
+func Reset() {
+```
+
+It applies to the mutants that start on the same line, or on the line below if
+the comment stands alone, not to the body of the statement; in the doc comment
+of a function, to the whole function. A comment without a reason is an error.
+The report counts the ignored mutants, `-v` lists them. MC/DC is not affected.
 
 ## Platform support
 
@@ -137,9 +194,10 @@ the test suite on Linux, macOS and Windows.
    path mutated to `""` turns `path + ".tmp"` into `.tmp` in the working
    directory. Each parallel worker therefore gets its own copy of the module
    (without `.git`; `node_modules` and files over 1 MiB are linked). Tests run
-   in the package directory of that copy, and anything a run creates there is
-   removed again and reported as a side effect. As a bonus, runs are isolated
-   from each other.
+   in the package directory of that copy, and whatever a run creates, changes
+   or deletes in the copy is undone and reported as a side effect: a fixture
+   deleted by one mutant would otherwise fail the tests of all later ones. As
+   a bonus, runs are isolated from each other.
 8. **Report.** Survivors are ordered by what they say about the tests and
    grouped by function: functions that can be emptied without any test failing,
    bypassable checks (guard clauses whose removal nobody notices), untested
@@ -192,8 +250,9 @@ Not mutated:
   logrus, zerolog), Prometheus calls, `time.Sleep`, the capacity argument of
   `make`.
 - **Constant expressions**, and expressions of a named boolean type.
-- **Trivially equivalent variants**, such as `len(s) == 0` → `len(s) <= 0`, or
-  `u != 0` → `u > 0` for unsigned integers and strings.
+- **Trivially equivalent variants**, such as `len(s) == 0` → `len(s) <= 0`,
+  also for sums of lengths, or `u != 0` → `u > 0` for unsigned integers and
+  strings.
 - **Ordering variants of comparisons with named constants.** Go has no enum
   type, and `iota` constants are ordered numbers to the type checker, so
   `status != Locked` only gets `true`/`false`, not `status > Locked`. On a real
@@ -294,9 +353,6 @@ the unmeasured ones with their `reason` in `mcdcSkipped`. With
 `-mcdc-per-package`, the threshold applies to every package on its own, and
 each package below it is named. Run mutonce once per package pattern to apply
 different thresholds to different packages.
-
-Exit codes: 0 when the run completed, 1 on errors, 3 when MC/DC is below
-`-mcdc-min`. Surviving mutants do not change the exit code.
 
 **How it is measured.** The decisions are instrumented in the same schema as
 the mutants, and the vectors are recorded in the per-test coverage run that
@@ -418,7 +474,8 @@ What the runs found, and what the tests written in response showed:
 - **Isolation:** the memory limit protects against runaway mutants, but builds
   run unrestricted. Sandboxes only catch writes relative to the working
   directory; a test that writes into the source tree through an absolute path
-  (for example from `runtime.Caller`) still reaches it. When running mutonce
+  (for example from `runtime.Caller`) or through a symbolic link (files over
+  1 MiB are linked) still reaches it. When running mutonce
   from an IDE or desktop app on Linux, a separate scope adds safety:
   `systemd-run --user --scope -p MemoryMax=12G mutonce …`
 - **Diff mode** selects mutants whose code touches a changed line. A change
@@ -444,9 +501,9 @@ What the runs found, and what the tests written in response showed:
 - **Equivalent mutants** remain apart from the simple cases above. They are
   the real remaining problem — run time is not anymore.
 
-Possible next steps: subtest selection, GitHub annotations or SARIF output for
-pull requests, `//mutonce:ignore` comments, ranking bypassable checks by kind,
-and measuring how productive ERR and SEL are compared to the classic operators.
+Possible next steps: subtest selection, SARIF output, ranking bypassable
+checks by kind, and measuring how productive ERR and SEL are compared to the
+classic operators.
 
 ## Background and references
 

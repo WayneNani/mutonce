@@ -175,11 +175,7 @@ func TestGenerateLongChains(t *testing.T) {
 	}
 	src := "package chain\n\nfunc Any(x int) bool { return " + strings.Join(conds, " || ") + " }\n\n" +
 		"func Sum(x int) int { return " + strings.Join(terms, " + ") + " }\n"
-	for name, data := range map[string]string{"go.mod": "module chain\n\ngo 1.24\n", "chain.go": src} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
+	writeFiles(t, dir, map[string]string{"go.mod": "module chain\n\ngo 1.24\n", "chain.go": src})
 	ops, _ := ParseOps("all")
 	res, err := Generate(dir, []string{"./..."}, Options{Ops: ops, MCDC: true}, t.Logf)
 	if err != nil {
