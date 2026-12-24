@@ -11,11 +11,17 @@
   on Unix, the running test processes alive, without their timeout. mutonce
   now stops them, removes the directory and exits with status 1; a second
   signal ends it at once.
+- Test processes that were stopped or crashed left their temporary files
+  behind, gigabytes over a long run. Every process now has a temporary
+  directory of its own (`TMPDIR`; `TMP` and `TEMP` on Windows), which is
+  removed after it.
 
 ### Added
 
 - A mutant that times out reports its peak memory against the limit, which
   tells a hang from a runaway that was still growing.
+- `-shard 1/4` runs one of several equal parts of the mutants, so that a run
+  can be spread over parallel CI jobs. The JSON report names the part.
 
 ## v0.3.0 (2026-12-20)
 

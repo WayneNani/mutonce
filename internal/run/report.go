@@ -33,6 +33,9 @@ func (rep *Report) Print(w io.Writer, verbose bool) {
 		fmt.Fprintf(w, "Mutants:   %d in the schema, %d dropped by the type check (%d round(s))\n",
 			len(rep.Outcomes)+rep.Covered-rep.Executed, len(rep.Excluded), rep.Rounds)
 	}
+	if rep.Shard != "" {
+		fmt.Fprintf(w, "Shard:     %s\n", rep.Shard)
+	}
 	if len(rep.Outcomes) == 0 && rep.MCDCTotal == nil {
 		fmt.Fprintln(w, "\nNo mutants to check.")
 		return
