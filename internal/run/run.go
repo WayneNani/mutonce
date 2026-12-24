@@ -612,13 +612,15 @@ func (r *runner) memLimit(g group) int64 {
 // duration of the run. The run gets a temporary directory of its own: a
 // process that is stopped, or that a mutant makes panic, leaves its files
 // behind, which over thousands of mutants fills the disk, or the memory where
-// /tmp is a tmpfs.
+// /tmp is a tmpfs. It is not in the work directory and has a short name,
+// because tests put Unix sockets there, whose path is limited to about 100
+// bytes.
 func (r *runner) runLimited(b *binary, names, env []string, timeout time.Duration, limit int64) testRun {
 	if err := r.mem.Acquire(r.ctx, limit); err != nil {
 		return testRun{err: err}
 	}
 	defer r.mem.Release(limit)
-	tmp, err := os.MkdirTemp(r.work, "t") // short: tests put Unix sockets there
+	tmp, err := os.MkdirTemp("", "mut")
 	if err != nil {
 		return testRun{err: err}
 	}
