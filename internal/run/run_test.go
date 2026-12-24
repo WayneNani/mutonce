@@ -351,6 +351,76 @@ func TestBuildError(t *testing.T) {
 	}
 }
 
+// TestTemporaryFiles: what stopped, crashed and careless tests leave in their
+// temporary directory is gone when the next one starts, read-only directories
+// included.
+func TestTemporaryFiles(t *testing.T) {
+	dir, tmp := t.TempDir(), t.TempDir()
+	for name, src := range map[string]string{
+		"go.mod": "module leaves\n\ngo 1.21\n",
+		"a.go":   "package leaves\n\nfunc Positive(n int) bool { return n > 0 }\n",
+		"a_test.go": `package leaves
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestPositive(t *testing.T) {
+	dir, err := os.MkdirTemp("", "left")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "file"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	if all, _ := filepath.Glob(filepath.Join(os.TempDir(), "..", "*", "left*")); len(all) != 1 {
+		_ = os.WriteFile(os.Getenv("LEAVES_SEEN"), nil, 0o600)
+	}
+	if !Positive(1) || Positive(0) {
+		os.Exit(2)
+	}
+}
+`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"TMPDIR", "TMP", "TEMP"} {
+		t.Setenv(name, tmp)
+	}
+	seen := filepath.Join(t.TempDir(), "seen")
+	t.Setenv("LEAVES_SEEN", seen)
+	ops, err := mutant.ParseOps("all")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rep, err := Run(Config{Dir: dir, Patterns: []string{"./..."}, Ops: ops, Workers: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Covered == 0 {
+		t.Error("no mutant ran")
+	}
+	if _, err := os.Stat(seen); err == nil {
+		t.Error("a test process saw the files of an earlier one")
+	}
+	left, err := os.ReadDir(tmp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range left {
+		if !strings.HasPrefix(e.Name(), "go-build") { // the go command's own
+			t.Errorf("left behind: %s", e.Name())
+		}
+	}
+}
+
 // A module below a symlink, as in every temporary directory on macOS:
 // the go command must see it under the path the overlay uses, or it builds
 // the tests without the mutants.

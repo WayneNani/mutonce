@@ -11,6 +11,10 @@
   on Unix, the running test processes alive, without their timeout. mutonce
   now stops them, removes the directory and exits with status 1; a second
   signal ends it at once.
+- Test processes that were stopped or crashed left their temporary files
+  behind, gigabytes over a long run. Every process now has a temporary
+  directory of its own in the work directory (`TMPDIR`; `TMP` and `TEMP` on
+  Windows), which is removed after it.
 
 ### Added
 

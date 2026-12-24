@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"os"
 	"os/exec"
@@ -232,7 +233,7 @@ func Run(cfg Config) (result *Report, err error) {
 	if cfg.Keep {
 		rep.WorkDir = work
 	} else {
-		defer os.RemoveAll(work)
+		defer removeAll(work)
 	}
 	r := &runner{
 		ctx:     ctx,
@@ -592,12 +593,21 @@ func (r *runner) memLimit(g group) int64 {
 }
 
 // runLimited reserves the memory limit from the shared budget for the
-// duration of the run.
+// duration of the run. The run gets a temporary directory of its own: a
+// process that is stopped, or that a mutant makes panic, leaves its files
+// behind, which over thousands of mutants fills the disk, or the memory where
+// /tmp is a tmpfs.
 func (r *runner) runLimited(b *binary, names, env []string, timeout time.Duration, limit int64) testRun {
 	if err := r.mem.Acquire(r.ctx, limit); err != nil {
 		return testRun{err: err}
 	}
 	defer r.mem.Release(limit)
+	tmp, err := os.MkdirTemp(r.work, "t") // short: tests put Unix sockets there
+	if err != nil {
+		return testRun{err: err}
+	}
+	defer removeAll(tmp)
+	env = append(slices.Clip(env), "TMPDIR="+tmp, "TMP="+tmp, "TEMP="+tmp)
 	if r.boxes == nil {
 		return runTests(r.ctx, b, b.pkg.Dir, names, env, timeout, limit)
 	}
@@ -916,6 +926,21 @@ func moduleRoot(dir string) (string, error) {
 		return "", fmt.Errorf("%s is not inside a Go module", dir)
 	}
 	return filepath.Dir(gomod), nil
+}
+
+// removeAll is os.RemoveAll that also removes what a test left in
+// directories without write permission.
+func removeAll(dir string) {
+	if os.RemoveAll(dir) == nil {
+		return
+	}
+	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if d != nil && d.IsDir() {
+			_ = os.Chmod(path, 0o700)
+		}
+		return nil
+	})
+	_ = os.RemoveAll(dir)
 }
 
 func cleanEnv() []string {
